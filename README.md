@@ -2,9 +2,9 @@
 
 Blanc Core is a mobile engine/launcher for Minecraft Java Edition, built for Android.
 
-## Features
+## Features (planned)
 
-- Vanilla, Fabric and OptiFine support
+- Vanilla, Fabric, Quilt, Forge and NeoForge support
 - Official game files are downloaded at runtime
 - Lightweight and designed for mobile devices
 
@@ -14,7 +14,7 @@ Blanc Core does not redistribute Minecraft. All official files are downloaded fr
 
 ## Status
 
-Work in progress. More details, build instructions and screenshots coming soon.
+Work in progress. v0.1 contains the installer/launch logic (`core/`) and a JNI JVM launcher skeleton (`native/`). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and roadmap.
 
 ## Author
 
