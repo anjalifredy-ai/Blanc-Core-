@@ -1,0 +1,47 @@
+package dev.blanc.core.runtime
+
+import java.io.File
+
+/** Where the runtime pack lives on disk: <root>/runtime/... */
+class RuntimeLayout(root: File) {
+    val base = File(root, "runtime")
+    val lwjglDir = File(base, "lwjgl")
+
+    fun javaHome(major: Int) = File(base, "java-$major")
+    fun rendererDir(id: String) = File(base, "renderers/$id")
+
+    /** libjvm.so location differs between JDK 8 and 9+ layouts. */
+    fun libJvm(major: Int): File? {
+        val h = javaHome(major)
+        return listOf(
+            "lib/server/libjvm.so",
+            "lib/aarch64/server/libjvm.so",
+            "jre/lib/aarch64/server/libjvm.so",
+            "jre/lib/server/libjvm.so",
+        ).map { File(h, it) }.firstOrNull { it.isFile }
+    }
+
+    /** Shared libs the Android linker must load before libjvm (in order). */
+    fun preloadLibs(major: Int): List<File> {
+        val h = javaHome(major)
+        val jli = listOf(
+            "lib/libjli.so",
+            "lib/jli/libjli.so",
+            "lib/aarch64/jli/libjli.so",
+            "jre/lib/aarch64/jli/libjli.so",
+        ).map { File(h, it) }.firstOrNull { it.isFile }
+        return listOfNotNull(jli)
+    }
+
+    /** Android-compatible LWJGL3 jars supplied by the runtime pack. */
+    fun lwjglJars(): List<File> =
+        lwjglDir.listFiles { f -> f.extension == "jar" }?.sortedBy { it.name } ?: emptyList()
+}
+
+object JavaSelector {
+    /** Java versions the runtime pack ships. */
+    val supported = listOf(8, 17, 21)
+
+    /** Smallest shipped runtime that satisfies Mojang's requested major version. */
+    fun pick(required: Int): Int = supported.firstOrNull { it >= required } ?: supported.last()
+}

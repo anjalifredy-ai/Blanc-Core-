@@ -1,0 +1,57 @@
+package dev.blanc.core.launch
+
+import dev.blanc.core.BlancCore
+import dev.blanc.core.install.VersionResolver
+import dev.blanc.core.runtime.JavaSelector
+import dev.blanc.core.runtime.PerformanceProfile
+import dev.blanc.core.runtime.Renderer
+import dev.blanc.core.runtime.RendererConfig
+import dev.blanc.core.runtime.RuntimeLayout
+import java.io.File
+
+data class GameOptions(
+    val gameDir: File,
+    val account: Account,
+    val width: Int,
+    val height: Int,
+    val profile: PerformanceProfile,
+    val renderer: Renderer = Renderer.GL4ES,
+)
+
+/** Everything the native launcher needs. */
+data class PreparedGame(val libJvm: String, val preloadLibs: List<String>, val plan: LaunchPlan)
+
+/** Ties together version data, runtime pack, performance profile and renderer. */
+class GameLauncher(private val core: BlancCore, private val layout: RuntimeLayout) {
+
+    fun prepare(versionId: String, opts: GameOptions): PreparedGame {
+        val rv = VersionResolver(core.dirs).resolve(versionId)
+        val javaMajor = JavaSelector.pick(rv.json.javaVersion?.majorVersion ?: 8)
+        val libJvm = layout.libJvm(javaMajor) ?: error("Java $javaMajor runtime is not installed")
+
+        val tmp = File(layout.base, "tmp").also { it.mkdirs() }
+        opts.gameDir.mkdirs()
+
+        val jvmArgs = listOf(
+            "-Djava.home=${layout.javaHome(javaMajor).absolutePath}",
+            "-Djava.io.tmpdir=${tmp.absolutePath}",
+            "-Dorg.lwjgl.librarypath=${layout.lwjglDir.absolutePath}",
+        ) + opts.profile.jvmFlags + RendererConfig.jvmArgs(layout, opts.renderer)
+
+        val cfg = LaunchConfig(
+            gameDir = opts.gameDir,
+            nativesDir = layout.lwjglDir,
+            account = opts.account,
+            width = opts.width,
+            height = opts.height,
+            maxRamMb = opts.profile.maxRamMb,
+            extraJvmArgs = jvmArgs,
+            extraClasspath = layout.lwjglJars(),
+        )
+        return PreparedGame(
+            libJvm = libJvm.absolutePath,
+            preloadLibs = layout.preloadLibs(javaMajor).map { it.absolutePath },
+            plan = core.launchPlan(versionId, cfg),
+        )
+    }
+}
