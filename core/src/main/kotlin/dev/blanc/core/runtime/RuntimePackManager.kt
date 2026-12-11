@@ -13,11 +13,12 @@ import java.io.File
 import java.util.zip.ZipInputStream
 
 /**
- * Runtime pack manifest (hosted by you, e.g. as a GitHub Release asset):
+ * Runtime pack manifest (optional, for downloading packs from a URL):
  * { "version": "1", "components": [ { "id": "java-17-arm64", "url": "...", "sha1": "...", "dest": "java-17" } ] }
  *
  * `dest` is relative to <root>/runtime. `sha1` is the SHA-1 of the downloaded archive.
  * Components may be .zip or .tar.xz (detected by content, not by file name).
+ * Packs can also be installed from a local file with [installArchive] (e.g. bundled in the APK).
  */
 @Serializable
 data class RuntimeManifest(val version: String, val components: List<RuntimeComponent>)
@@ -48,6 +49,11 @@ class RuntimePackManager(
             }
             progress.onProgress("runtime", i + 1, manifest.components.size)
         }
+    }
+
+    /** Extracts a local .zip or .tar.xz into <root>/runtime/[dest] (e.g. "java-17"). */
+    fun installArchive(archive: File, dest: String) {
+        extract(archive, File(layout.base, dest))
     }
 
     private fun extract(archive: File, dest: File) {

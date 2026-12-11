@@ -24,7 +24,7 @@ class MainActivity : Activity() {
         val prefs = getSharedPreferences("blanc", Context.MODE_PRIVATE)
 
         val runtimeUrl = EditText(this).apply {
-            hint = "Runtime pack manifest URL"
+            hint = "Runtime pack manifest URL (optional)"
             setText(prefs.getString("runtimeUrl", ""))
         }
         val version = EditText(this).apply {
@@ -40,8 +40,12 @@ class MainActivity : Activity() {
                 .apply()
         }
 
+        val installBundled = Button(this).apply {
+            text = "1. Install bundled runtime (from app)"
+            setOnClickListener { runTask("bundled runtime") { installBundledRuntime() } }
+        }
         val installRuntime = Button(this).apply {
-            text = "1. Install runtime pack"
+            text = "1b. Install runtime from URL"
             setOnClickListener {
                 save()
                 runTask("runtime") {
@@ -79,12 +83,31 @@ class MainActivity : Activity() {
             setPadding(32, 48, 32, 32)
             addView(runtimeUrl)
             addView(version)
+            addView(installBundled)
             addView(installRuntime)
             addView(installGame)
             addView(play)
             addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         setContentView(layout)
+    }
+
+    /**
+     * Installs JRE archives shipped inside the APK: app/src/main/assets/runtime/jre17-android-arm64_tar.xz etc.
+     * Only arm64 archives are used; the Java major is read from the file name (jre<major>-...).
+     */
+    private fun installBundledRuntime() {
+        val names = assets.list("runtime").orEmpty().filter { it.startsWith("jre") && it.contains("arm64") }
+        check(names.isNotEmpty()) { "No jre*-arm64 archive found in app assets/runtime" }
+        val mgr = RuntimePackManager(RuntimeLayout(root))
+        for (n in names) {
+            val major = Regex("jre(\\d+)-").find(n)?.groupValues?.get(1) ?: continue
+            val tmp = File(cacheDir, n)
+            assets.open("runtime/$n").use { input -> tmp.outputStream().use { input.copyTo(it) } }
+            mgr.installArchive(tmp, "java-$major")
+            tmp.delete()
+            appendLog("installed java-$major from $n")
+        }
     }
 
     private fun runTask(name: String, block: () -> Unit) {

@@ -29,6 +29,11 @@ android {
     packaging {
         jniLibs { useLegacyPackaging = true }
     }
+
+    // Keep bundled .tar.xz runtime packs as-is (they are already compressed).
+    androidResources {
+        noCompress += "xz"
+    }
 }
 
 dependencies {

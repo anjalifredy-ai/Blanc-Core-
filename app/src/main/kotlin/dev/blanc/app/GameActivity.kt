@@ -22,8 +22,8 @@ import java.io.File
 /**
  * Full-screen game surface. Runs in the ":game" process.
  *
- * NOTE (phase 2a): the JVM is started, but the Surface is not yet bridged to EGL/GLFW,
- * so the game cannot draw yet. See docs/PHASE2.md and docs/GL4ES.md.
+ * The Surface is handed to the native EGL bridge. The game still cannot draw until the
+ * GLFW layer that calls the bridge exists (see docs/CORE_STATUS.md).
  */
 class GameActivity : Activity(), SurfaceHolder.Callback {
     private var started = false
@@ -56,15 +56,20 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
     }
 
-    override fun surfaceCreated(holder: SurfaceHolder) {}
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        RenderBridge.setSurface(holder.surface)
+    }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        RenderBridge.setSurface(holder.surface)
         if (started) return
         started = true
         startGame(width, height)
     }
 
-    override fun surfaceDestroyed(holder: SurfaceHolder) {}
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        RenderBridge.setSurface(null)
+    }
 
     private fun startGame(width: Int, height: Int) {
         val version = intent.getStringExtra("version")

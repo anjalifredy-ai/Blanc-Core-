@@ -1,10 +1,10 @@
 cmake_minimum_required(VERSION 3.22)
 project(blanccore C)
 
-add_library(blanccore SHARED jvm_launcher.c)
+add_library(blanccore SHARED jvm_launcher.c egl_bridge.c)
 
 find_library(log-lib log)
-target_link_libraries(blanccore ${log-lib} dl)
+target_link_libraries(blanccore ${log-lib} dl EGL android)
 
 # ---------------------------------------------------------------------------
 # gl4es renderer (MIT), pinned to v1.1.6 = commit c9895df34cd466c23bc60c2bd3db3d87e98fcbe7
