@@ -20,6 +20,12 @@ class RuntimeTest {
     }
 
     @Test
+    fun javaSelectionUsesOnlyInstalled() {
+        assertEquals(17, JavaSelector.pick(8, listOf(17)))
+        assertNull(JavaSelector.pick(21, listOf(17)))
+    }
+
+    @Test
     fun deviceTiers() {
         val low = PerformanceProfile.forDevice(3000, 8)
         assertEquals(DeviceTier.LOW, low.tier)
@@ -31,5 +37,6 @@ class RuntimeTest {
     fun missingRuntimeIsNull() {
         val dir = Files.createTempDirectory("blanc").toFile()
         assertNull(RuntimeLayout(dir).libJvm(17))
+        assertTrue(RuntimeLayout(dir).installedMajors().isEmpty())
     }
 }

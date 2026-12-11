@@ -6,13 +6,18 @@ import dev.blanc.core.net.Downloader
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
+import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
+import java.io.BufferedInputStream
 import java.io.File
 import java.util.zip.ZipInputStream
 
 /**
- * Runtime pack manifest (hosted by you):
- * { "version": "1", "components": [ { "id": "java-17", "url": "...zip", "sha1": "...", "dest": "java-17" } ] }
- * `dest` is relative to <root>/runtime. Components are zip files.
+ * Runtime pack manifest (hosted by you, e.g. as a GitHub Release asset):
+ * { "version": "1", "components": [ { "id": "java-17-arm64", "url": "...", "sha1": "...", "dest": "java-17" } ] }
+ *
+ * `dest` is relative to <root>/runtime. `sha1` is the SHA-1 of the downloaded archive.
+ * Components may be .zip or .tar.xz (detected by content, not by file name).
  */
 @Serializable
 data class RuntimeManifest(val version: String, val components: List<RuntimeComponent>)
@@ -33,15 +38,50 @@ class RuntimePackManager(
 
         manifest.components.forEachIndexed { i, c ->
             if (installed[c.id] != c.sha1) {
-                val zip = File(layout.base, "downloads/${c.id}.zip")
-                dl.download(c.url, zip, c.sha1)
-                unzip(zip, File(layout.base, c.dest))
-                zip.delete()
+                val pack = File(layout.base, "downloads/${c.id}.pack")
+                dl.download(c.url, pack, c.sha1)
+                extract(pack, File(layout.base, c.dest))
+                pack.delete()
                 installed[c.id] = c.sha1
                 marker.parentFile?.mkdirs()
                 marker.writeText(BlancJson.encodeToString<Map<String, String>>(installed))
             }
             progress.onProgress("runtime", i + 1, manifest.components.size)
+        }
+    }
+
+    private fun extract(archive: File, dest: File) {
+        val magic = ByteArray(6)
+        archive.inputStream().use { it.read(magic) }
+        val isXz = magic[0] == 0xFD.toByte() && magic[1] == 0x37.toByte() && magic[2] == 0x7A.toByte()
+        val isZip = magic[0] == 0x50.toByte() && magic[1] == 0x4B.toByte()
+        when {
+            isXz -> untarXz(archive, dest)
+            isZip -> unzip(archive, dest)
+            else -> error("Unsupported runtime pack format: ${archive.name}")
+        }
+    }
+
+    /** Symlinks are skipped (the known JRE packs only link license files under legal/). */
+    private fun untarXz(archive: File, dest: File) {
+        dest.mkdirs()
+        val destPath = dest.canonicalPath + File.separator
+        TarArchiveInputStream(XZCompressorInputStream(BufferedInputStream(archive.inputStream()))).use { tar ->
+            var e = tar.nextEntry
+            while (e != null) {
+                val out = File(dest, e.name)
+                check((out.canonicalPath + File.separator).startsWith(destPath)) { "Blocked unsafe entry: ${e.name}" }
+                when {
+                    e.isDirectory -> out.mkdirs()
+                    e.isSymbolicLink || e.isLink -> {}
+                    else -> {
+                        out.parentFile?.mkdirs()
+                        out.outputStream().use { tar.copyTo(it) }
+                        if ((e.mode and 0b001_001_001) != 0) out.setExecutable(true, false)
+                    }
+                }
+                e = tar.nextEntry
+            }
         }
     }
 
@@ -52,7 +92,7 @@ class RuntimePackManager(
             var e = zis.nextEntry
             while (e != null) {
                 val out = File(dest, e.name)
-                check(out.canonicalPath.startsWith(destPath)) { "Blocked unsafe zip entry: ${e.name}" }
+                check((out.canonicalPath + File.separator).startsWith(destPath)) { "Blocked unsafe zip entry: ${e.name}" }
                 if (e.isDirectory) {
                     out.mkdirs()
                 } else {

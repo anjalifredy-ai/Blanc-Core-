@@ -21,6 +21,9 @@ class RuntimeLayout(root: File) {
         ).map { File(h, it) }.firstOrNull { it.isFile }
     }
 
+    /** Java majors that are actually installed (have a libjvm.so). */
+    fun installedMajors(): List<Int> = JavaSelector.supported.filter { libJvm(it) != null }
+
     /** Shared libs the Android linker must load before libjvm (in order). */
     fun preloadLibs(major: Int): List<File> {
         val h = javaHome(major)
@@ -39,9 +42,13 @@ class RuntimeLayout(root: File) {
 }
 
 object JavaSelector {
-    /** Java versions the runtime pack ships. */
+    /** Java versions the runtime pack can ship. */
     val supported = listOf(8, 17, 21)
 
-    /** Smallest shipped runtime that satisfies Mojang's requested major version. */
-    fun pick(required: Int): Int = supported.firstOrNull { it >= required } ?: supported.last()
+    /**
+     * Smallest available runtime that is at least [required], or null if none.
+     * Newer Java can run most older vanilla versions, but old Forge needs the exact Java 8.
+     */
+    fun pick(required: Int, available: Collection<Int> = supported): Int? =
+        available.sorted().firstOrNull { it >= required }
 }

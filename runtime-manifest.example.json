@@ -1,0 +1,11 @@
+{
+  "version": "1",
+  "components": [
+    {
+      "id": "java-17-arm64",
+      "url": "https://github.com/anjalifredy-ai/Blanc-Core-/releases/download/runtime-v1/jre17-android-arm64_tar.xz",
+      "sha1": "2eba66a232014ef3f0aa3b4ca0905d1f105ef027",
+      "dest": "java-17"
+    }
+  ]
+}

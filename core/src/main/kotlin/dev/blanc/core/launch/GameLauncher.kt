@@ -32,7 +32,10 @@ class GameLauncher(private val core: BlancCore, private val layout: RuntimeLayou
 
     fun prepare(versionId: String, opts: GameOptions): PreparedGame {
         val rv = VersionResolver(core.dirs).resolve(versionId)
-        val javaMajor = JavaSelector.pick(rv.json.javaVersion?.majorVersion ?: 8)
+        val required = rv.json.javaVersion?.majorVersion ?: 8
+        val installed = layout.installedMajors()
+        val javaMajor = JavaSelector.pick(required, installed)
+            ?: error("Minecraft $versionId needs Java $required or newer, but installed runtimes are: $installed")
         val libJvm = layout.libJvm(javaMajor) ?: error("Java $javaMajor runtime is not installed")
 
         val tmp = File(layout.base, "tmp").also { it.mkdirs() }
