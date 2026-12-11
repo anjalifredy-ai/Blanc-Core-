@@ -23,7 +23,7 @@ import java.io.File
  * Full-screen game surface. Runs in the ":game" process.
  *
  * NOTE (phase 2a): the JVM is started, but the Surface is not yet bridged to EGL/GLFW,
- * so the game cannot draw yet. See docs/PHASE2.md.
+ * so the game cannot draw yet. See docs/PHASE2.md and docs/GL4ES.md.
  */
 class GameActivity : Activity(), SurfaceHolder.Callback {
     private var started = false
@@ -95,6 +95,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 JvmLauncher.launch(
                     prepared.libJvm,
                     prepared.preloadLibs,
+                    prepared.envVars,
                     prepared.plan.jvmArgs,
                     prepared.plan.mainClass,
                     prepared.plan.gameArgs,

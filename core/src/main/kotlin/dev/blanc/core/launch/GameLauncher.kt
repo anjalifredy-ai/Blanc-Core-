@@ -6,6 +6,7 @@ import dev.blanc.core.runtime.JavaSelector
 import dev.blanc.core.runtime.PerformanceProfile
 import dev.blanc.core.runtime.Renderer
 import dev.blanc.core.runtime.RendererConfig
+import dev.blanc.core.runtime.RendererEnv
 import dev.blanc.core.runtime.RuntimeLayout
 import java.io.File
 
@@ -19,7 +20,12 @@ data class GameOptions(
 )
 
 /** Everything the native launcher needs. */
-data class PreparedGame(val libJvm: String, val preloadLibs: List<String>, val plan: LaunchPlan)
+data class PreparedGame(
+    val libJvm: String,
+    val preloadLibs: List<String>,
+    val envVars: List<String>,
+    val plan: LaunchPlan,
+)
 
 /** Ties together version data, runtime pack, performance profile and renderer. */
 class GameLauncher(private val core: BlancCore, private val layout: RuntimeLayout) {
@@ -51,6 +57,7 @@ class GameLauncher(private val core: BlancCore, private val layout: RuntimeLayou
         return PreparedGame(
             libJvm = libJvm.absolutePath,
             preloadLibs = layout.preloadLibs(javaMajor).map { it.absolutePath },
+            envVars = RendererEnv.envVars(opts.renderer),
             plan = core.launchPlan(versionId, cfg),
         )
     }

@@ -17,10 +17,14 @@ object JvmLauncher {
         }
     }
 
-    /** Returns 0 when the game's main() returned normally, negative on launcher errors. */
+    /**
+     * [envVars] are "KEY=VALUE" strings set before the JVM starts (e.g. LIBGL_ES=2).
+     * Returns 0 when the game's main() returned normally, negative on launcher errors.
+     */
     fun launch(
         libJvm: String,
         preloadLibs: List<String>,
+        envVars: List<String>,
         jvmArgs: List<String>,
         mainClass: String,
         gameArgs: List<String>,
@@ -29,6 +33,7 @@ object JvmLauncher {
         return nativeLaunch(
             libJvm,
             preloadLibs.toTypedArray(),
+            envVars.toTypedArray(),
             jvmArgs.toTypedArray(),
             mainClass,
             gameArgs.toTypedArray(),
@@ -38,6 +43,7 @@ object JvmLauncher {
     private external fun nativeLaunch(
         libJvm: String,
         preloadLibs: Array<String>,
+        envVars: Array<String>,
         jvmArgs: Array<String>,
         mainClass: String,
         gameArgs: Array<String>,

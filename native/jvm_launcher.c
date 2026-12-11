@@ -36,16 +36,28 @@ static char **to_cstr_array(JNIEnv *env, jobjectArray arr, int n) {
 JNIEXPORT jint JNICALL
 Java_dev_blanc_core_nativebridge_JvmLauncher_nativeLaunch(
         JNIEnv *env, jobject thiz, jstring jLibJvm, jobjectArray jPreload,
-        jobjectArray jJvmArgs, jstring jMain, jobjectArray jGameArgs) {
+        jobjectArray jEnvVars, jobjectArray jJvmArgs, jstring jMain, jobjectArray jGameArgs) {
 
     char *libjvm = to_cstr(env, jLibJvm);
     char *mainClass = to_cstr(env, jMain);
     int nPre = (*env)->GetArrayLength(env, jPreload);
+    int nEnv = (*env)->GetArrayLength(env, jEnvVars);
     int nJvm = (*env)->GetArrayLength(env, jJvmArgs);
     int nGame = (*env)->GetArrayLength(env, jGameArgs);
     char **pre = to_cstr_array(env, jPreload, nPre);
+    char **envs = to_cstr_array(env, jEnvVars, nEnv);
     char **jvmArgs = to_cstr_array(env, jJvmArgs, nJvm);
     char **gameArgs = to_cstr_array(env, jGameArgs, nGame);
+
+    // Environment for native libs (e.g. LIBGL_* for gl4es). Entries are "KEY=VALUE".
+    for (int i = 0; i < nEnv; i++) {
+        char *eq = strchr(envs[i], '=');
+        if (eq) {
+            *eq = '\0';
+            setenv(envs[i], eq + 1, 1);
+            *eq = '=';
+        }
+    }
 
     // Android's linker will not search the JRE directory for dependencies,
     // so dependent libs (libjli, libjava, ...) are loaded first, in order.
