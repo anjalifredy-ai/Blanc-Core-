@@ -5,7 +5,6 @@ import dev.blanc.core.install.VersionResolver
 import dev.blanc.core.runtime.JavaSelector
 import dev.blanc.core.runtime.PerformanceProfile
 import dev.blanc.core.runtime.Renderer
-import dev.blanc.core.runtime.RendererConfig
 import dev.blanc.core.runtime.RendererEnv
 import dev.blanc.core.runtime.RuntimeLayout
 import java.io.File
@@ -17,11 +16,16 @@ data class GameOptions(
     val height: Int,
     val profile: PerformanceProfile,
     val renderer: Renderer = Renderer.GL4ES,
+    /** Overrides the natives directory (can hold several paths joined with ':'). */
+    val nativesDir: File? = null,
+    /** Extra JVM arguments, added after the generated ones (renderer and bridge settings). */
+    val extraJvmArgs: List<String> = emptyList(),
 )
 
 /** Everything the native launcher needs. */
 data class PreparedGame(
     val libJvm: String,
+    val javaHome: String,
     val preloadLibs: List<String>,
     val envVars: List<String>,
     val plan: LaunchPlan,
@@ -40,20 +44,17 @@ class GameLauncher(private val core: BlancCore, private val layout: RuntimeLayou
 
         val tmp = File(layout.base, "tmp").also { it.mkdirs() }
         opts.gameDir.mkdirs()
-
-        // Game output goes to <root>/logs/latest.log so the app can show it without adb.
-        val logFile = logFile(layout)
-        logFile.parentFile?.mkdirs()
+        logFile(layout).parentFile?.mkdirs()
 
         val jvmArgs = listOf(
             "-Djava.home=${layout.javaHome(javaMajor).absolutePath}",
             "-Djava.io.tmpdir=${tmp.absolutePath}",
-            "-Dorg.lwjgl.librarypath=${layout.lwjglDir.absolutePath}",
-        ) + opts.profile.jvmFlags + RendererConfig.jvmArgs(layout, opts.renderer)
+            "-Dorg.lwjgl.librarypath=${(opts.nativesDir ?: layout.lwjglDir).path}",
+        ) + opts.profile.jvmFlags + opts.extraJvmArgs
 
         val cfg = LaunchConfig(
             gameDir = opts.gameDir,
-            nativesDir = layout.lwjglDir,
+            nativesDir = opts.nativesDir ?: layout.lwjglDir,
             account = opts.account,
             width = opts.width,
             height = opts.height,
@@ -63,8 +64,9 @@ class GameLauncher(private val core: BlancCore, private val layout: RuntimeLayou
         )
         return PreparedGame(
             libJvm = libJvm.absolutePath,
+            javaHome = layout.javaHome(javaMajor).absolutePath,
             preloadLibs = layout.preloadLibs(javaMajor).map { it.absolutePath },
-            envVars = RendererEnv.envVars(opts.renderer) + "BLANC_LOG=${logFile.absolutePath}",
+            envVars = RendererEnv.envVars(opts.renderer),
             plan = core.launchPlan(versionId, cfg),
         )
     }

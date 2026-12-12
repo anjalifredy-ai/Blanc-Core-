@@ -53,6 +53,10 @@ class MainActivity : Activity() {
             isEnabled = false
             setOnClickListener { play() }
         }
+        val selfTestBtn = Button(this).apply {
+            text = "Test native engine (libpojavexec)"
+            setOnClickListener { selfTest() }
+        }
         val logBtn = Button(this).apply {
             text = "Show last game log"
             setOnClickListener {
@@ -73,12 +77,23 @@ class MainActivity : Activity() {
             addView(progressBar)
             addView(installBtn)
             addView(playBtn)
+            addView(selfTestBtn)
             addView(logBtn)
             addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         setContentView(layout)
 
         loadVersions(prefs.getString("version", null))
+    }
+
+    /** Loads libpojavexec into this process: proves the native engine was built and its Java side matches. */
+    private fun selfTest() {
+        try {
+            PojavRuntime.loadNative()
+            appendLog("libpojavexec loaded OK")
+        } catch (t: Throwable) {
+            appendLog("libpojavexec FAILED: $t")
+        }
     }
 
     private fun loadVersions(preferred: String?) {

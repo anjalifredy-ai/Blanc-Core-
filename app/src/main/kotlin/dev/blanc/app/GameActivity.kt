@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.util.Log
+import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
@@ -14,17 +15,13 @@ import dev.blanc.core.BlancCore
 import dev.blanc.core.launch.Account
 import dev.blanc.core.launch.GameLauncher
 import dev.blanc.core.launch.GameOptions
-import dev.blanc.core.nativebridge.JvmLauncher
 import dev.blanc.core.runtime.PerformanceProfile
 import dev.blanc.core.runtime.RuntimeLayout
 import java.io.File
 
 /**
- * Full-screen game surface. Runs in the ":game" process.
- *
- * The Surface is handed to the native EGL bridge. The game still cannot draw until the
- * GLFW layer that calls the bridge exists (see docs/CORE_STATUS.md).
- * Output and errors go to <files>/blanc/logs/latest.log (shown by the main screen's log button).
+ * Full-screen game surface. Runs in the ":game" process and starts Minecraft through libpojavexec
+ * (see PojavRuntime). Output and errors go to <files>/blanc/logs/latest.log.
  */
 class GameActivity : Activity(), SurfaceHolder.Callback {
     private var started = false
@@ -57,58 +54,52 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
     }
 
-    override fun surfaceCreated(holder: SurfaceHolder) {
-        RenderBridge.setSurface(holder.surface)
-    }
+    override fun surfaceCreated(holder: SurfaceHolder) {}
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        RenderBridge.setSurface(holder.surface)
         if (started) return
         started = true
-        startGame(width, height)
+        startGame(holder.surface, width, height)
     }
 
-    override fun surfaceDestroyed(holder: SurfaceHolder) {
-        RenderBridge.setSurface(null)
-    }
+    override fun surfaceDestroyed(holder: SurfaceHolder) {}
 
-    private fun startGame(width: Int, height: Int) {
+    private fun startGame(surface: Surface, width: Int, height: Int) {
         val version = intent.getStringExtra("version")
         if (version.isNullOrBlank()) {
             finish()
             return
         }
         val root = File(filesDir, "blanc")
-        val logFile = GameLauncher.logFile(RuntimeLayout(root))
+        val layout = RuntimeLayout(root)
+        val logFile = GameLauncher.logFile(layout)
         logFile.parentFile?.mkdirs()
-        logFile.delete()
+        logFile.writeText("")
 
         val memInfo = ActivityManager.MemoryInfo()
         (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memInfo)
         val totalRamMb = (memInfo.totalMem / (1024 * 1024)).toInt()
         val profile = PerformanceProfile.forDevice(totalRamMb, Runtime.getRuntime().availableProcessors())
+        val nativeDir = applicationInfo.nativeLibraryDir
 
         // Big stack: HotSpot's main thread needs it.
         Thread(null, {
             val code = try {
-                val prepared = GameLauncher(BlancCore(root), RuntimeLayout(root)).prepare(
+                val gameDir = File(root, "game")
+                val prepared = GameLauncher(BlancCore(root), layout).prepare(
                     version,
                     GameOptions(
-                        gameDir = File(root, "game"),
+                        gameDir = gameDir,
                         account = Account.offline("Player"),
                         width = width,
                         height = height,
                         profile = profile,
+                        // java.library.path: LWJGL natives + this app's native libs (libpojavexec)
+                        nativesDir = File("${layout.lwjglDir.absolutePath}:$nativeDir"),
+                        extraJvmArgs = PojavRuntime.bridgeJvmArgs(layout, width, height),
                     ),
                 )
-                JvmLauncher.launch(
-                    prepared.libJvm,
-                    prepared.preloadLibs,
-                    prepared.envVars,
-                    prepared.plan.jvmArgs,
-                    prepared.plan.mainClass,
-                    prepared.plan.gameArgs,
-                )
+                PojavRuntime.launch(this, surface, prepared, gameDir, logFile, width, height)
             } catch (t: Throwable) {
                 Log.e(TAG, "launch failed", t)
                 logFile.appendText("launch failed: ${Log.getStackTraceString(t)}\n")
