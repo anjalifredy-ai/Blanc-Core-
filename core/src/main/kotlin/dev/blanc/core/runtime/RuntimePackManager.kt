@@ -18,7 +18,7 @@ import java.util.zip.ZipInputStream
  *
  * `dest` is relative to <root>/runtime. `sha1` is the SHA-1 of the downloaded archive.
  * Components may be .zip or .tar.xz (detected by content, not by file name).
- * Packs can also be installed from a local file with [installArchive] (e.g. bundled in the APK).
+ * Packs can also be installed from a local file with [installArchive] or [installJreArchive].
  */
 @Serializable
 data class RuntimeManifest(val version: String, val components: List<RuntimeComponent>)
@@ -54,6 +54,36 @@ class RuntimePackManager(
     /** Extracts a local .zip or .tar.xz into <root>/runtime/[dest] (e.g. "java-17"). */
     fun installArchive(archive: File, dest: String) {
         extract(archive, File(layout.base, dest))
+    }
+
+    /**
+     * Installs a JRE archive without knowing its version in advance: extracts it, reads the
+     * `release` file, rejects non-arm64 builds, and moves it to runtime/java-<major>.
+     * Returns the Java major version.
+     */
+    fun installJreArchive(archive: File): Int {
+        val tmp = File(layout.base, "java-incoming")
+        tmp.deleteRecursively()
+        try {
+            extract(archive, tmp)
+            val release = File(tmp, "release").takeIf { it.isFile }?.readText()
+                ?: error("This is not a JRE archive (no 'release' file inside)")
+            val arch = Regex("OS_ARCH=\"([^\"]+)\"").find(release)?.groupValues?.get(1)
+            check(arch == "aarch64") { "Wrong CPU type '$arch': need the arm64 (aarch64) build" }
+            val version = Regex("JAVA_VERSION=\"([^\"]+)\"").find(release)?.groupValues?.get(1)
+                ?: error("No JAVA_VERSION in the archive's release file")
+            val major = if (version.startsWith("1.")) {
+                version.removePrefix("1.").substringBefore('.').toInt()
+            } else {
+                version.substringBefore('.').toInt()
+            }
+            val target = layout.javaHome(major)
+            target.deleteRecursively()
+            check(tmp.renameTo(target)) { "Cannot move the runtime into place" }
+            return major
+        } finally {
+            tmp.deleteRecursively()
+        }
     }
 
     private fun extract(archive: File, dest: File) {

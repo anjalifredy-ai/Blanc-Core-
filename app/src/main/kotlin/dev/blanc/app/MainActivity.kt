@@ -41,8 +41,18 @@ class MainActivity : Activity() {
                 .apply()
         }
 
+        val pickRuntime = Button(this).apply {
+            text = "1. Pick Java runtime file from phone (.tar.xz)"
+            setOnClickListener {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("*/*")
+                @Suppress("DEPRECATION")
+                startActivityForResult(intent, PICK_RUNTIME)
+            }
+        }
         val installBundled = Button(this).apply {
-            text = "1. Install bundled runtime (from app)"
+            text = "1a. Install bundled runtime (from app)"
             setOnClickListener { runTask("bundled runtime") { installBundledRuntime() } }
         }
         val installRuntime = Button(this).apply {
@@ -62,7 +72,7 @@ class MainActivity : Activity() {
                 save()
                 runTask("game") {
                     BlancCore(root).install(version.text.toString().trim()) { s, d, t ->
-                        if (d == t || d % 100 == 0) appendLog("$s $d/$t")
+                        if (d == t || d % 500 == 0) appendLog("$s $d/$t")
                     }
                 }
             }
@@ -85,6 +95,13 @@ class MainActivity : Activity() {
                 logView.append("--- game log ---\n$text\n")
             }
         }
+        val status = Button(this).apply {
+            text = "5. Show installed Java"
+            setOnClickListener {
+                val layout = RuntimeLayout(root)
+                logView.append("installed Java versions: ${layout.installedMajors()}\n")
+            }
+        }
 
         val scroll = ScrollView(this).apply { addView(logView) }
         val layout = LinearLayout(this).apply {
@@ -92,14 +109,34 @@ class MainActivity : Activity() {
             setPadding(32, 48, 32, 32)
             addView(runtimeUrl)
             addView(version)
+            addView(pickRuntime)
             addView(installBundled)
             addView(installRuntime)
             addView(installGame)
             addView(play)
             addView(showLog)
+            addView(status)
             addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         setContentView(layout)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PICK_RUNTIME || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        runTask("runtime file") {
+            val tmp = File(cacheDir, "picked-runtime.pack")
+            val input = contentResolver.openInputStream(uri) ?: error("Cannot open the chosen file")
+            input.use { i -> tmp.outputStream().use { i.copyTo(it) } }
+            try {
+                val major = RuntimePackManager(RuntimeLayout(root)).installJreArchive(tmp)
+                appendLog("installed Java $major")
+            } finally {
+                tmp.delete()
+            }
+        }
     }
 
     /**
@@ -133,4 +170,8 @@ class MainActivity : Activity() {
     }
 
     private fun appendLog(msg: String) = runOnUiThread { logView.append(msg + "\n") }
+
+    private companion object {
+        const val PICK_RUNTIME = 1001
+    }
 }
