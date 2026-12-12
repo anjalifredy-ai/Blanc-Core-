@@ -1,177 +1,162 @@
 package dev.blanc.app
 
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.TextView
-import dev.blanc.core.BlancCore
+import dev.blanc.core.BlancLauncher
 import dev.blanc.core.launch.GameLauncher
-import dev.blanc.core.runtime.RuntimeLayout
-import dev.blanc.core.runtime.RuntimePackManager
 import java.io.File
 
-/** Bare-bones test harness. The real launcher UI comes in phase 3. */
+/**
+ * Minimal launcher screen: choose a version, Install (downloads game + Java + LWJGL by itself), Play.
+ * A nicer UI comes in phase 3.
+ */
 class MainActivity : Activity() {
+    private lateinit var launcher: BlancLauncher
+    private lateinit var versionSpinner: Spinner
+    private lateinit var statusText: TextView
+    private lateinit var progressBar: ProgressBar
+    private lateinit var installBtn: Button
+    private lateinit var playBtn: Button
     private lateinit var logView: TextView
-    private val root by lazy { File(filesDir, "blanc") }
+    private var versionIds: List<String> = emptyList()
+    private var busy = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val prefs = getSharedPreferences("blanc", Context.MODE_PRIVATE)
+        launcher = BlancLauncher(File(filesDir, "blanc"))
+        val prefs = getSharedPreferences("blanc", MODE_PRIVATE)
 
-        val runtimeUrl = EditText(this).apply {
-            hint = "Runtime pack manifest URL (optional)"
-            setText(prefs.getString("runtimeUrl", ""))
+        val title = TextView(this).apply {
+            text = "Blanc Core"
+            textSize = 26f
         }
-        val version = EditText(this).apply {
-            hint = "Minecraft version"
-            setText(prefs.getString("version", "1.21.1"))
+        versionSpinner = Spinner(this)
+        statusText = TextView(this).apply { text = "Loading versions..." }
+        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
+        installBtn = Button(this).apply {
+            text = "Install"
+            isEnabled = false
+            setOnClickListener { install() }
         }
-        logView = TextView(this).apply { setTextIsSelectable(true) }
-
-        fun save() {
-            prefs.edit()
-                .putString("runtimeUrl", runtimeUrl.text.toString().trim())
-                .putString("version", version.text.toString().trim())
-                .apply()
+        playBtn = Button(this).apply {
+            text = "Play"
+            isEnabled = false
+            setOnClickListener { play() }
         }
-
-        val pickRuntime = Button(this).apply {
-            text = "1. Pick Java runtime file from phone (.tar.xz)"
+        val logBtn = Button(this).apply {
+            text = "Show last game log"
             setOnClickListener {
-                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
-                    .addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("*/*")
-                @Suppress("DEPRECATION")
-                startActivityForResult(intent, PICK_RUNTIME)
-            }
-        }
-        val installBundled = Button(this).apply {
-            text = "1a. Install bundled runtime (from app)"
-            setOnClickListener { runTask("bundled runtime") { installBundledRuntime() } }
-        }
-        val installRuntime = Button(this).apply {
-            text = "1b. Install runtime from URL"
-            setOnClickListener {
-                save()
-                runTask("runtime") {
-                    RuntimePackManager(RuntimeLayout(root)).install(runtimeUrl.text.toString().trim()) { s, d, t ->
-                        if (d == t) appendLog("$s $d/$t")
-                    }
-                }
-            }
-        }
-        val installGame = Button(this).apply {
-            text = "2. Install game"
-            setOnClickListener {
-                save()
-                runTask("game") {
-                    BlancCore(root).install(version.text.toString().trim()) { s, d, t ->
-                        if (d == t || d % 500 == 0) appendLog("$s $d/$t")
-                    }
-                }
-            }
-        }
-        val play = Button(this).apply {
-            text = "3. Play"
-            setOnClickListener {
-                save()
-                startActivity(
-                    Intent(this@MainActivity, GameActivity::class.java)
-                        .putExtra("version", version.text.toString().trim()),
-                )
-            }
-        }
-        val showLog = Button(this).apply {
-            text = "4. Show last game log"
-            setOnClickListener {
-                val f = GameLauncher.logFile(RuntimeLayout(root))
+                val f = GameLauncher.logFile(launcher.layout)
                 val text = if (f.exists()) f.readText().takeLast(8000) else "(no game log yet)"
                 logView.append("--- game log ---\n$text\n")
             }
         }
-        val status = Button(this).apply {
-            text = "5. Show installed Java"
-            setOnClickListener {
-                val layout = RuntimeLayout(root)
-                logView.append("installed Java versions: ${layout.installedMajors()}\n")
-            }
-        }
+        logView = TextView(this).apply { setTextIsSelectable(true) }
 
         val scroll = ScrollView(this).apply { addView(logView) }
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 48, 32, 32)
-            addView(runtimeUrl)
-            addView(version)
-            addView(pickRuntime)
-            addView(installBundled)
-            addView(installRuntime)
-            addView(installGame)
-            addView(play)
-            addView(showLog)
-            addView(status)
+            addView(title)
+            addView(versionSpinner)
+            addView(statusText)
+            addView(progressBar)
+            addView(installBtn)
+            addView(playBtn)
+            addView(logBtn)
             addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         setContentView(layout)
+
+        loadVersions(prefs.getString("version", null))
     }
 
-    @Suppress("DEPRECATION")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != PICK_RUNTIME || resultCode != RESULT_OK) return
-        val uri = data?.data ?: return
-        runTask("runtime file") {
-            val tmp = File(cacheDir, "picked-runtime.pack")
-            val input = contentResolver.openInputStream(uri) ?: error("Cannot open the chosen file")
-            input.use { i -> tmp.outputStream().use { i.copyTo(it) } }
-            try {
-                val major = RuntimePackManager(RuntimeLayout(root)).installJreArchive(tmp)
-                appendLog("installed Java $major")
-            } finally {
-                tmp.delete()
-            }
-        }
-    }
-
-    /**
-     * Installs JRE archives shipped inside the APK: app/src/main/assets/runtime/jre17-android-arm64_tar.xz etc.
-     * Only arm64 archives are used; the Java major is read from the file name (jre<major>-...).
-     */
-    private fun installBundledRuntime() {
-        val names = assets.list("runtime").orEmpty().filter { it.startsWith("jre") && it.contains("arm64") }
-        check(names.isNotEmpty()) { "No jre*-arm64 archive found in app assets/runtime" }
-        val mgr = RuntimePackManager(RuntimeLayout(root))
-        for (n in names) {
-            val major = Regex("jre(\\d+)-").find(n)?.groupValues?.get(1) ?: continue
-            val tmp = File(cacheDir, n)
-            assets.open("runtime/$n").use { input -> tmp.outputStream().use { input.copyTo(it) } }
-            mgr.installArchive(tmp, "java-$major")
-            tmp.delete()
-            appendLog("installed java-$major from $n")
-        }
-    }
-
-    private fun runTask(name: String, block: () -> Unit) {
+    private fun loadVersions(preferred: String?) {
         Thread {
-            appendLog("$name: started")
             try {
-                block()
-                appendLog("$name: done")
+                val ids = launcher.releases().map { it.id }
+                runOnUiThread {
+                    versionIds = ids
+                    versionSpinner.adapter =
+                        ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, ids)
+                    val pref = preferred?.let { ids.indexOf(it) } ?: -1
+                    val fallback = ids.indexOf("1.20.1")
+                    versionSpinner.setSelection(if (pref >= 0) pref else if (fallback >= 0) fallback else 0)
+                    versionSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                        override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                            refreshStatus()
+                        }
+
+                        override fun onNothingSelected(parent: AdapterView<*>?) {}
+                    }
+                }
             } catch (t: Throwable) {
-                appendLog("$name: FAILED ${t.message}")
+                runOnUiThread { statusText.text = "Cannot load versions (no internet?): ${t.message}" }
             }
         }.start()
     }
 
-    private fun appendLog(msg: String) = runOnUiThread { logView.append(msg + "\n") }
+    private fun selected(): String? = versionIds.getOrNull(versionSpinner.selectedItemPosition)
 
-    private companion object {
-        const val PICK_RUNTIME = 1001
+    private fun refreshStatus() {
+        val id = selected() ?: return
+        Thread {
+            val installed = launcher.isInstalled(id)
+            runOnUiThread {
+                if (busy) return@runOnUiThread
+                statusText.text = if (installed) "$id: installed" else "$id: not installed"
+                installBtn.text = if (installed) "Re-check files" else "Install $id"
+                installBtn.isEnabled = true
+                playBtn.isEnabled = installed
+            }
+        }.start()
     }
+
+    private fun install() {
+        val id = selected() ?: return
+        if (busy) return
+        busy = true
+        installBtn.isEnabled = false
+        playBtn.isEnabled = false
+        getSharedPreferences("blanc", MODE_PRIVATE).edit().putString("version", id).apply()
+        Thread {
+            try {
+                launcher.install(id) { stage, done, total ->
+                    if (done == total || done % 25 == 0) {
+                        runOnUiThread {
+                            progressBar.max = total
+                            progressBar.progress = done
+                            statusText.text = "$id: $stage $done/$total"
+                        }
+                    }
+                }
+                appendLog("$id installed")
+            } catch (t: Throwable) {
+                appendLog("Install failed: ${t.message}")
+            } finally {
+                runOnUiThread {
+                    busy = false
+                    progressBar.progress = 0
+                }
+                refreshStatus()
+            }
+        }.start()
+    }
+
+    private fun play() {
+        val id = selected() ?: return
+        startActivity(Intent(this, GameActivity::class.java).putExtra("version", id))
+    }
+
+    private fun appendLog(msg: String) = runOnUiThread { logView.append(msg + "\n") }
 }
