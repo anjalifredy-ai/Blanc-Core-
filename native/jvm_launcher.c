@@ -7,9 +7,10 @@
 #include <jni.h>
 #include <dlfcn.h>
 #include <fcntl.h>
-#include <unistd.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <android/log.h>
 
 #define TAG "BlancCore"
@@ -79,18 +80,21 @@ Java_dev_blanc_core_nativebridge_JvmLauncher_nativeLaunch(
     for (int i = 0; i < nPre; i++) {
         if (!dlopen(pre[i], RTLD_NOW | RTLD_GLOBAL)) {
             LOGE("preload failed: %s (%s)", pre[i], dlerror());
+            dprintf(2, "preload failed: %s\n", pre[i]);
             return -1;
         }
     }
     void *handle = dlopen(libjvm, RTLD_NOW | RTLD_GLOBAL);
     if (!handle) {
-        LOGE("dlopen libjvm failed: %s", dlerror());
-        dprintf(2, "dlopen libjvm failed: %s\n", dlerror());
+        const char *err = dlerror();
+        LOGE("dlopen libjvm failed: %s", err ? err : "?");
+        dprintf(2, "dlopen libjvm failed: %s\n", err ? err : "?");
         return -1;
     }
     CreateJavaVMFn createVm = (CreateJavaVMFn)dlsym(handle, "JNI_CreateJavaVM");
     if (!createVm) {
         LOGE("JNI_CreateJavaVM not found");
+        dprintf(2, "JNI_CreateJavaVM not found\n");
         return -1;
     }
 

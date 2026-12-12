@@ -11,7 +11,7 @@ target_link_libraries(blanccore ${log-lib} dl EGL android)
 #
 # Source is taken from third_party/gl4es if present (unzip the official release there,
 # and delete its traces/ folder, ~45 MB of test data). Otherwise it is fetched from GitHub.
-# NOT yet built on a real NDK setup - see docs/GL4ES.md.
+# NOT yet verified on a real NDK setup - see docs/GL4ES.md.
 # ---------------------------------------------------------------------------
 set(GL4ES_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/gl4es" CACHE PATH "gl4es source dir")
 if(NOT EXISTS "${GL4ES_DIR}/CMakeLists.txt")
@@ -39,3 +39,10 @@ set_target_properties(GL PROPERTIES
     OUTPUT_NAME gl4es
     SUFFIX ".so"
     LIBRARY_OUTPUT_DIRECTORY "${BLANC_LIB_OUT}")
+
+# Recent NDK clang versions turn old-C issues in gl4es into hard errors; keep them warnings.
+target_compile_options(GL PRIVATE
+    -Wno-error=implicit-function-declaration
+    -Wno-error=int-conversion
+    -Wno-error=incompatible-function-pointer-types
+    -Wno-error=implicit-int)
