@@ -7,7 +7,8 @@ on:
 
 jobs:
   apk:
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to a new image where android-actions/setup-android failed.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -16,8 +17,11 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      # Installs the Android SDK command-line tools and accepts the licenses.
-      - uses: android-actions/setup-android@v3
+      # The runner image already has the Android SDK; only the licenses must be accepted.
+      - name: Accept Android SDK licenses
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses > /dev/null || true
 
       - uses: gradle/actions/setup-gradle@v4
         with:
