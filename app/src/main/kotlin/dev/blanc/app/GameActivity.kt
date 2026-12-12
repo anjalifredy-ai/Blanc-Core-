@@ -24,6 +24,7 @@ import java.io.File
  *
  * The Surface is handed to the native EGL bridge. The game still cannot draw until the
  * GLFW layer that calls the bridge exists (see docs/CORE_STATUS.md).
+ * Output and errors go to <files>/blanc/logs/latest.log (shown by the main screen's log button).
  */
 class GameActivity : Activity(), SurfaceHolder.Callback {
     private var started = false
@@ -78,6 +79,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             return
         }
         val root = File(filesDir, "blanc")
+        val logFile = GameLauncher.logFile(RuntimeLayout(root))
+        logFile.parentFile?.mkdirs()
+        logFile.delete()
 
         val memInfo = ActivityManager.MemoryInfo()
         (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memInfo)
@@ -107,9 +111,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 )
             } catch (t: Throwable) {
                 Log.e(TAG, "launch failed", t)
+                logFile.appendText("launch failed: ${Log.getStackTraceString(t)}\n")
                 -100
             }
             Log.i(TAG, "game exited with $code")
+            logFile.appendText("game exited with code $code\n")
             // A JVM cannot be restarted in this process, so end it.
             Process.killProcess(Process.myPid())
         }, "blanc-game", 64L * 1024 * 1024).start()

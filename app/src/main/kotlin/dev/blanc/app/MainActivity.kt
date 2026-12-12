@@ -10,6 +10,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import dev.blanc.core.BlancCore
+import dev.blanc.core.launch.GameLauncher
 import dev.blanc.core.runtime.RuntimeLayout
 import dev.blanc.core.runtime.RuntimePackManager
 import java.io.File
@@ -31,7 +32,7 @@ class MainActivity : Activity() {
             hint = "Minecraft version"
             setText(prefs.getString("version", "1.21.1"))
         }
-        logView = TextView(this)
+        logView = TextView(this).apply { setTextIsSelectable(true) }
 
         fun save() {
             prefs.edit()
@@ -76,6 +77,14 @@ class MainActivity : Activity() {
                 )
             }
         }
+        val showLog = Button(this).apply {
+            text = "4. Show last game log"
+            setOnClickListener {
+                val f = GameLauncher.logFile(RuntimeLayout(root))
+                val text = if (f.exists()) f.readText().takeLast(8000) else "(no game log yet)"
+                logView.append("--- game log ---\n$text\n")
+            }
+        }
 
         val scroll = ScrollView(this).apply { addView(logView) }
         val layout = LinearLayout(this).apply {
@@ -87,6 +96,7 @@ class MainActivity : Activity() {
             addView(installRuntime)
             addView(installGame)
             addView(play)
+            addView(showLog)
             addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         setContentView(layout)

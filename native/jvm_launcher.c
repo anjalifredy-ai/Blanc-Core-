@@ -6,6 +6,8 @@
 
 #include <jni.h>
 #include <dlfcn.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
 #include <android/log.h>
@@ -59,6 +61,19 @@ Java_dev_blanc_core_nativebridge_JvmLauncher_nativeLaunch(
         }
     }
 
+    // Send the game's stdout/stderr to a file so it can be read in the app without adb.
+    const char *logPath = getenv("BLANC_LOG");
+    if (logPath && *logPath) {
+        int fd = open(logPath, O_WRONLY | O_CREAT | O_APPEND, 0644);
+        if (fd >= 0) {
+            dup2(fd, 1);
+            dup2(fd, 2);
+            close(fd);
+        } else {
+            LOGE("cannot open log file %s", logPath);
+        }
+    }
+
     // Android's linker will not search the JRE directory for dependencies,
     // so dependent libs (libjli, libjava, ...) are loaded first, in order.
     for (int i = 0; i < nPre; i++) {
@@ -70,6 +85,7 @@ Java_dev_blanc_core_nativebridge_JvmLauncher_nativeLaunch(
     void *handle = dlopen(libjvm, RTLD_NOW | RTLD_GLOBAL);
     if (!handle) {
         LOGE("dlopen libjvm failed: %s", dlerror());
+        dprintf(2, "dlopen libjvm failed: %s\n", dlerror());
         return -1;
     }
     CreateJavaVMFn createVm = (CreateJavaVMFn)dlsym(handle, "JNI_CreateJavaVM");
@@ -93,6 +109,7 @@ Java_dev_blanc_core_nativebridge_JvmLauncher_nativeLaunch(
     JNIEnv *jenv = NULL;
     if (createVm(&vm, (void **)&jenv, &vmArgs) != JNI_OK) {
         LOGE("JNI_CreateJavaVM failed");
+        dprintf(2, "JNI_CreateJavaVM failed\n");
         return -2;
     }
 

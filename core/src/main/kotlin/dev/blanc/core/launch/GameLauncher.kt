@@ -41,6 +41,10 @@ class GameLauncher(private val core: BlancCore, private val layout: RuntimeLayou
         val tmp = File(layout.base, "tmp").also { it.mkdirs() }
         opts.gameDir.mkdirs()
 
+        // Game output goes to <root>/logs/latest.log so the app can show it without adb.
+        val logFile = logFile(layout)
+        logFile.parentFile?.mkdirs()
+
         val jvmArgs = listOf(
             "-Djava.home=${layout.javaHome(javaMajor).absolutePath}",
             "-Djava.io.tmpdir=${tmp.absolutePath}",
@@ -60,8 +64,12 @@ class GameLauncher(private val core: BlancCore, private val layout: RuntimeLayou
         return PreparedGame(
             libJvm = libJvm.absolutePath,
             preloadLibs = layout.preloadLibs(javaMajor).map { it.absolutePath },
-            envVars = RendererEnv.envVars(opts.renderer),
+            envVars = RendererEnv.envVars(opts.renderer) + "BLANC_LOG=${logFile.absolutePath}",
             plan = core.launchPlan(versionId, cfg),
         )
+    }
+
+    companion object {
+        fun logFile(layout: RuntimeLayout): File = File(layout.base.parentFile, "logs/latest.log")
     }
 }
