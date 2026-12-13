@@ -135,7 +135,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                     ),
                 )
                 PojavRuntime.launch(this, surface, prepared, gameDir, logFile, width, height) {
-                    controls.enabled = true
+                    controls.gameControlsActive = true
                 }
             } catch (t: Throwable) {
                 Log.e(TAG, "launch failed", t)
