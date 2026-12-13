@@ -9,6 +9,7 @@ import dev.blanc.core.runtime.RuntimeLayout
 import net.kdt.pojavlaunch.ExitActivity
 import net.kdt.pojavlaunch.Logger
 import net.kdt.pojavlaunch.utils.JREUtils
+import org.lwjgl.glfw.CallbackBridge
 import java.io.File
 
 /**
@@ -106,7 +107,7 @@ object PojavRuntime {
         JREUtils.setupExitMethod(context.applicationContext)
 
         JREUtils.setupBridgeWindow(surface)
-        org.lwjgl.glfw.CallbackBridge.sendScreenSize(width, height)
+        CallbackBridge.sendScreenSize(width, height)
         JREUtils.chdir(gameDir.absolutePath)
 
         val args = ArrayList<String>()
