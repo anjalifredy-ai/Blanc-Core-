@@ -15,7 +15,7 @@ import java.io.File
  * same order as Amethyst's JREUtils.launchJavaVM:
  * env -> LD_LIBRARY_PATH -> dlopen JRE libs + renderer -> bridge window -> chdir -> JLI_Launch.
  *
- * Not covered yet: exit hooks (bytehook), MioLibPatcher agent, sound (libopenal), touch controls.
+ * Not covered yet: exit hooks (bytehook), MioLibPatcher agent, sound (libopenal).
  */
 object PojavRuntime {
     const val RENDERER_LIB = "libgl4es.so"
@@ -41,7 +41,10 @@ object PojavRuntime {
         "-XX:ActiveProcessorCount=${Runtime.getRuntime().availableProcessors()}",
     )
 
-    /** Blocks until the JVM exits. Run it on a thread with a big stack, in the :game process. */
+    /**
+     * Blocks until the JVM exits. Run it on a thread with a big stack, in the :game process.
+     * [onStarting] is called right before the JVM starts (used to enable touch controls).
+     */
     fun launch(
         context: Context,
         surface: Surface,
@@ -50,6 +53,7 @@ object PojavRuntime {
         logFile: File,
         width: Int,
         height: Int,
+        onStarting: () -> Unit = {},
     ): Int {
         loadNative()
         val nativeDir = context.applicationInfo.nativeLibraryDir
@@ -105,6 +109,7 @@ object PojavRuntime {
         args += prepared.plan.jvmArgs
         args += prepared.plan.mainClass
         args += prepared.plan.gameArgs
+        onStarting()
         return VMLauncher.launchJVM(args.toTypedArray())
     }
 }

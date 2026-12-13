@@ -11,6 +11,7 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import dev.blanc.core.BlancCore
 import dev.blanc.core.launch.Account
 import dev.blanc.core.launch.GameLauncher
@@ -20,11 +21,13 @@ import dev.blanc.core.runtime.RuntimeLayout
 import java.io.File
 
 /**
- * Full-screen game surface. Runs in the ":game" process and starts Minecraft through libpojavexec
- * (see PojavRuntime). Output and errors go to <files>/blanc/logs/latest.log.
+ * Full-screen game surface with on-screen controls. Runs in the ":game" process and starts
+ * Minecraft through libpojavexec (see PojavRuntime). Output and errors go to
+ * <files>/blanc/logs/latest.log.
  */
 class GameActivity : Activity(), SurfaceHolder.Callback {
     private var started = false
+    private lateinit var controls: ControlsOverlay
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,14 +37,29 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
-        val view = SurfaceView(this)
-        view.holder.addCallback(this)
-        setContentView(view)
+        val surfaceView = SurfaceView(this)
+        surfaceView.holder.addCallback(this)
+        controls = ControlsOverlay(this)
+        val root = FrameLayout(this)
+        root.addView(surfaceView, FrameLayout.LayoutParams(-1, -1))
+        root.addView(controls, FrameLayout.LayoutParams(-1, -1))
+        setContentView(root)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideSystemUi()
+    }
+
+    /** Back button = Escape in game. */
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (controls.enabled) {
+            org.lwjgl.glfw.CallbackBridge.sendKey(ControlsOverlay.KEY_ESCAPE, 0, true, 0)
+            org.lwjgl.glfw.CallbackBridge.sendKey(ControlsOverlay.KEY_ESCAPE, 0, false, 0)
+        } else {
+            super.onBackPressed()
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -99,7 +117,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                         extraJvmArgs = PojavRuntime.bridgeJvmArgs(layout, width, height),
                     ),
                 )
-                PojavRuntime.launch(this, surface, prepared, gameDir, logFile, width, height)
+                PojavRuntime.launch(this, surface, prepared, gameDir, logFile, width, height) {
+                    controls.enabled = true
+                }
             } catch (t: Throwable) {
                 Log.e(TAG, "launch failed", t)
                 logFile.appendText("launch failed: ${Log.getStackTraceString(t)}\n")
