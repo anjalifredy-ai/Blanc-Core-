@@ -6,6 +6,7 @@ import android.view.Surface
 import com.oracle.dalvik.VMLauncher
 import dev.blanc.core.launch.PreparedGame
 import dev.blanc.core.runtime.RuntimeLayout
+import net.kdt.pojavlaunch.ExitActivity
 import net.kdt.pojavlaunch.Logger
 import net.kdt.pojavlaunch.utils.JREUtils
 import java.io.File
@@ -40,16 +41,6 @@ object PojavRuntime {
         "-Dfml.earlyprogresswindow=false",
         "-XX:ActiveProcessorCount=${Runtime.getRuntime().availableProcessors()}",
     )
-
-    /** Send a size update through the Java-side GLFW bridge without a compile-time Kotlin reference. */
-    private fun sendBridgeScreenSize(width: Int, height: Int) {
-        val bridge = Class.forName("org.lwjgl.glfw.CallbackBridge")
-        bridge.getMethod(
-            "sendScreenSize",
-            Int::class.javaPrimitiveType,
-            Int::class.javaPrimitiveType,
-        ).invoke(null, width, height)
-    }
 
     /**
      * Blocks until the JVM exits. Run it on a thread with a big stack, in the :game process.
@@ -110,8 +101,12 @@ object PojavRuntime {
         if (!logFile.exists()) logFile.createNewFile()
         Logger.begin(logFile.absolutePath)
 
+        // Without this, a JVM abort (SIGABRT) makes libpojavexec dereference a null exit handler.
+        ExitActivity.logPath = logFile.absolutePath
+        JREUtils.setupExitMethod(context.applicationContext)
+
         JREUtils.setupBridgeWindow(surface)
-        sendBridgeScreenSize(width, height)
+        org.lwjgl.glfw.CallbackBridge.sendScreenSize(width, height)
         JREUtils.chdir(gameDir.absolutePath)
 
         val args = ArrayList<String>()

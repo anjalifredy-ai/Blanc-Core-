@@ -1,5 +1,7 @@
 package net.kdt.pojavlaunch.utils;
 
+import android.content.Context;
+
 /** Native entry points implemented by libpojavexec (names are fixed by the library). */
 public final class JREUtils {
     private JREUtils() {
@@ -14,4 +16,7 @@ public final class JREUtils {
     public static native void setupBridgeWindow(Object surface);
 
     public static native void releaseBridgeWindow();
+
+    /** Registers net.kdt.pojavlaunch.ExitActivity.showExitMessage as the exit/abort handler. */
+    public static native void setupExitMethod(Context context);
 }
