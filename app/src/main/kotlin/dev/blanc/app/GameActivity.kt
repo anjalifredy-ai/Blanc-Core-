@@ -47,20 +47,27 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         setContentView(root)
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) hideSystemUi()
-    }
-
     /** Back button = Escape in game. */
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
         if (controls.enabled) {
-            org.lwjgl.glfw.CallbackBridge.sendKey(ControlsOverlay.KEY_ESCAPE, 0, true, 0)
-            org.lwjgl.glfw.CallbackBridge.sendKey(ControlsOverlay.KEY_ESCAPE, 0, false, 0)
+            sendBridgeKey(ControlsOverlay.KEY_ESCAPE, true)
+            sendBridgeKey(ControlsOverlay.KEY_ESCAPE, false)
         } else {
             super.onBackPressed()
         }
+    }
+
+    /** Resolve the Java bridge at runtime so Kotlin compilation doesn't need its source symbol. */
+    private fun sendBridgeKey(key: Int, down: Boolean) {
+        val bridge = Class.forName("org.lwjgl.glfw.CallbackBridge")
+        bridge.getMethod(
+            "sendKey",
+            Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+            Boolean::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+        ).invoke(null, key, 0, down, 0)
     }
 
     @Suppress("DEPRECATION")
@@ -71,6 +78,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
             View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
             View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemUi()
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {}
