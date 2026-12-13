@@ -50,7 +50,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     /** Back button = Escape in game. */
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (controls.enabled) {
+        if (controls.gameControlsActive) {
             sendBridgeKey(ControlsOverlay.KEY_ESCAPE, true)
             sendBridgeKey(ControlsOverlay.KEY_ESCAPE, false)
         } else {
