@@ -74,7 +74,7 @@ class LaunchCommandBuilder(
             "assets_root" to dirs.assets.absolutePath,
             "game_assets" to dirs.assets.absolutePath,
             "assets_index_name" to (v.assetIndex?.id ?: v.assets ?: "legacy"),
-            "natives_directory" to cfg.nativesDir.absolutePath,
+            "natives_directory" to cfg.nativesDir.path,
             "launcher_name" to cfg.launcherName,
             "launcher_version" to cfg.launcherVersion,
             "classpath" to classpath,
@@ -88,7 +88,7 @@ class LaunchCommandBuilder(
         val jvmFromJson = process(v.arguments?.jvm.orEmpty(), vars, features)
         if (jvmFromJson.isEmpty()) {
             // Pre-1.13 versions have no jvm arguments section.
-            jvm += listOf("-Djava.library.path=${cfg.nativesDir.absolutePath}", "-cp", classpath)
+            jvm += listOf("-Djava.library.path=${cfg.nativesDir.path}", "-cp", classpath)
         } else {
             jvm += jvmFromJson
         }
@@ -126,6 +126,7 @@ class LaunchCommandBuilder(
         VAR.replace(s) { vars[it.groupValues[1]] ?: it.value }
 
     private companion object {
-        val VAR = Regex("\\$\\{([^}]+)}")
+        // Both braces are escaped: Android's regex engine (ICU) rejects an unescaped closing brace.
+        val VAR = Regex("\\$\\{([^}]+)\\}")
     }
 }
