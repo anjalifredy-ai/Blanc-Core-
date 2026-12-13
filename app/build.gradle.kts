@@ -32,6 +32,9 @@ android {
         ndk { abiFilters += "arm64-v8a" }
     }
 
+    // Explicitly include the Android-side Java bridge classes used by the Kotlin launcher.
+    sourceSets.getByName("main").java.srcDir("src/main/java")
+
     if (useFixedKey) {
         signingConfigs.getByName("debug") {
             storeFile = debugKeystore
