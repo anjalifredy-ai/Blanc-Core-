@@ -81,7 +81,7 @@ class ControlsOverlay(context: Context) : View(context) {
 
     /** Set by the game thread once the JVM is about to start; touches are ignored before that. */
     @Volatile
-    var enabled = false
+    var gameControlsActive = false
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         val u = min(w, h).toFloat()
@@ -112,7 +112,7 @@ class ControlsOverlay(context: Context) : View(context) {
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (!enabled) return true
+        if (!gameControlsActive) return true
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = e.actionIndex
