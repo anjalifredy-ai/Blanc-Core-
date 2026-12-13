@@ -41,6 +41,16 @@ object PojavRuntime {
         "-XX:ActiveProcessorCount=${Runtime.getRuntime().availableProcessors()}",
     )
 
+    /** Send a size update through the Java-side GLFW bridge without a compile-time Kotlin reference. */
+    private fun sendBridgeScreenSize(width: Int, height: Int) {
+        val bridge = Class.forName("org.lwjgl.glfw.CallbackBridge")
+        bridge.getMethod(
+            "sendScreenSize",
+            Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+        ).invoke(null, width, height)
+    }
+
     /**
      * Blocks until the JVM exits. Run it on a thread with a big stack, in the :game process.
      * [onStarting] is called right before the JVM starts (used to enable touch controls).
@@ -101,7 +111,7 @@ object PojavRuntime {
         Logger.begin(logFile.absolutePath)
 
         JREUtils.setupBridgeWindow(surface)
-        org.lwjgl.glfw.CallbackBridge.sendScreenSize(width, height)
+        sendBridgeScreenSize(width, height)
         JREUtils.chdir(gameDir.absolutePath)
 
         val args = ArrayList<String>()
