@@ -16,10 +16,25 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Accept Android SDK licenses
+      # Use the SDK command-line tools already installed on the GitHub runner.
+      # android-actions/setup-android@v3 currently tries to install the removed
+      # legacy "tools" package, which makes the job fail before Gradle starts.
+      - name: Setup Android SDK
+        shell: bash
         run: |
-          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses > /dev/null || true
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(find "$SDK/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager was not found under $SDK/cmdline-tools"
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses >/dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK" --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "cmake;3.22.1" \
+            "ndk;27.0.12077973"
 
       - uses: gradle/actions/setup-gradle@v4
         with:
