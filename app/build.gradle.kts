@@ -1,3 +1,4 @@
+import java.security.KeyStore
 import java.util.Base64
 
 plugins {
@@ -13,7 +14,7 @@ val debugKeystore = layout.buildDirectory.file("blanc-debug.p12").get().asFile
 val useFixedKey = keystoreB64.exists() && runCatching {
     debugKeystore.parentFile.mkdirs()
     debugKeystore.writeBytes(Base64.getMimeDecoder().decode(keystoreB64.readText()))
-    val ks = java.security.KeyStore.getInstance("PKCS12")
+    val ks = KeyStore.getInstance("PKCS12")
     debugKeystore.inputStream().use { ks.load(it, "blancdebug".toCharArray()) }
     ks.containsAlias("blanc")
 }.getOrDefault(false)
