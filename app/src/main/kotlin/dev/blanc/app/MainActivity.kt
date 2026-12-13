@@ -1,100 +1,193 @@
 package dev.blanc.app
 
 import android.app.Activity
+import android.app.ActivityManager
+import android.app.AlertDialog
 import android.content.Intent
+import android.content.SharedPreferences
+import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
+import android.widget.Toast
 import dev.blanc.core.BlancLauncher
+import dev.blanc.core.account.AccountStore
 import dev.blanc.core.launch.GameLauncher
 import java.io.File
 
 /**
- * Minimal launcher screen: choose a version, Install (downloads game + Java + LWJGL by itself), Play.
- * A nicer UI comes in phase 3.
+ * Simple launcher screen (PojavLauncher style): account on top, version + PLAY at the bottom.
+ * PLAY installs first when needed (game files, Java, LWJGL are downloaded automatically).
+ * Settings: RAM, engine test, game log.
  */
 class MainActivity : Activity() {
     private lateinit var launcher: BlancLauncher
+    private lateinit var accounts: AccountStore
+    private lateinit var prefs: SharedPreferences
+
+    private lateinit var accountSpinner: Spinner
     private lateinit var versionSpinner: Spinner
     private lateinit var statusText: TextView
     private lateinit var progressBar: ProgressBar
-    private lateinit var installBtn: Button
     private lateinit var playBtn: Button
-    private lateinit var logView: TextView
+
     private var versionIds: List<String> = emptyList()
+    private var accountNames: List<String> = emptyList()
+    private var selectedInstalled = false
     private var busy = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        launcher = BlancLauncher(File(filesDir, "blanc"))
-        val prefs = getSharedPreferences("blanc", MODE_PRIVATE)
+        val root = File(filesDir, "blanc")
+        launcher = BlancLauncher(root)
+        accounts = AccountStore(File(root, "accounts.json"))
+        prefs = getSharedPreferences("blanc", MODE_PRIVATE)
 
-        val title = TextView(this).apply {
-            text = "Blanc Core"
-            textSize = 26f
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(BG)
+            setPadding(dp(16), dp(28), dp(16), dp(16))
+        }
+
+        // ---- header ----
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(
+            TextView(this).apply {
+                text = "Blanc Core"
+                textSize = 24f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+            },
+            LinearLayout.LayoutParams(0, -2, 1f),
+        )
+        header.addView(Button(this).apply {
+            text = "Settings"
+            setOnClickListener { showSettings() }
+        })
+        page.addView(header, LinearLayout.LayoutParams(-1, -2))
+
+        // ---- account card ----
+        val accountCard = card()
+        accountCard.addView(label("Account"))
+        val accountRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        accountSpinner = Spinner(this)
+        accountRow.addView(accountSpinner, LinearLayout.LayoutParams(0, -2, 1f))
+        accountRow.addView(Button(this).apply {
+            text = "+"
+            setOnClickListener { showAddAccount() }
+        })
+        accountRow.addView(Button(this).apply {
+            text = "Remove"
+            setOnClickListener { removeSelectedAccount() }
+        })
+        accountCard.addView(accountRow)
+        accountCard.addView(label("Offline profile: single player and offline servers.").apply { textSize = 12f })
+        page.addView(accountCard, cardParams())
+
+        // ---- status area ----
+        statusText = TextView(this).apply {
+            text = "Loading versions..."
+            setTextColor(Color.LTGRAY)
+            gravity = Gravity.CENTER
+        }
+        page.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
+        page.addView(statusText, LinearLayout.LayoutParams(-1, -2))
+        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
+        page.addView(progressBar, LinearLayout.LayoutParams(-1, -2))
+
+        // ---- bottom bar: version + PLAY ----
+        val bottom = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
         versionSpinner = Spinner(this)
-        statusText = TextView(this).apply { text = "Loading versions..." }
-        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
-        installBtn = Button(this).apply {
-            text = "Install"
-            isEnabled = false
-            setOnClickListener { install() }
-        }
+        bottom.addView(versionSpinner, LinearLayout.LayoutParams(0, -2, 1f))
         playBtn = Button(this).apply {
-            text = "Play"
+            text = "PLAY"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(GREEN)
             isEnabled = false
-            setOnClickListener { play() }
+            setOnClickListener { onPlay() }
         }
-        val selfTestBtn = Button(this).apply {
-            text = "Test native engine (libpojavexec)"
-            setOnClickListener { selfTest() }
-        }
-        val logBtn = Button(this).apply {
-            text = "Show last game log"
-            setOnClickListener {
-                val f = GameLauncher.logFile(launcher.layout)
-                val text = if (f.exists()) f.readText().takeLast(8000) else "(no game log yet)"
-                logView.append("--- game log ---\n$text\n")
-            }
-        }
-        logView = TextView(this).apply { setTextIsSelectable(true) }
+        bottom.addView(playBtn, LinearLayout.LayoutParams(dp(150), dp(56)))
+        page.addView(bottom, LinearLayout.LayoutParams(-1, -2))
 
-        val scroll = ScrollView(this).apply { addView(logView) }
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(32, 48, 32, 32)
-            addView(title)
-            addView(versionSpinner)
-            addView(statusText)
-            addView(progressBar)
-            addView(installBtn)
-            addView(playBtn)
-            addView(selfTestBtn)
-            addView(logBtn)
-            addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        }
-        setContentView(layout)
-
+        setContentView(page)
+        refreshAccounts()
         loadVersions(prefs.getString("version", null))
     }
 
-    /** Loads libpojavexec into this process: proves the native engine was built and its Java side matches. */
-    private fun selfTest() {
-        try {
-            PojavRuntime.loadNative()
-            appendLog("libpojavexec loaded OK")
-        } catch (t: Throwable) {
-            appendLog("libpojavexec FAILED: $t")
+    // ------------------------------------------------------------------ accounts
+
+    private fun refreshAccounts() {
+        val data = accounts.load()
+        accountNames = data.accounts.map { it.name }
+        val names = if (accountNames.isEmpty()) listOf("(no account - tap +)") else accountNames
+        accountSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, names).also {
+            it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+        val sel = accountNames.indexOf(data.selected)
+        if (sel >= 0) accountSpinner.setSelection(sel)
+        accountSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                accountNames.getOrNull(pos)?.let { accounts.select(it) }
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
     }
+
+    private fun showAddAccount() {
+        val input = EditText(this).apply {
+            hint = "Username (3-16 letters, digits, _)"
+            setSingleLine()
+        }
+        AlertDialog.Builder(this)
+            .setTitle("New offline account")
+            .setView(input)
+            .setPositiveButton("Add") { _, _ ->
+                try {
+                    accounts.addOffline(input.text.toString())
+                    refreshAccounts()
+                } catch (e: IllegalArgumentException) {
+                    Toast.makeText(this, e.message, Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun removeSelectedAccount() {
+        val name = accountNames.getOrNull(accountSpinner.selectedItemPosition) ?: return
+        AlertDialog.Builder(this)
+            .setTitle("Remove $name?")
+            .setPositiveButton("Remove") { _, _ ->
+                accounts.remove(name)
+                refreshAccounts()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    // ------------------------------------------------------------------ versions
 
     private fun loadVersions(preferred: String?) {
         Thread {
@@ -102,8 +195,9 @@ class MainActivity : Activity() {
                 val ids = launcher.releases().map { it.id }
                 runOnUiThread {
                     versionIds = ids
-                    versionSpinner.adapter =
-                        ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, ids)
+                    versionSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, ids).also {
+                        it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+                    }
                     val pref = preferred?.let { ids.indexOf(it) } ?: -1
                     val fallback = ids.indexOf("1.20.1")
                     versionSpinner.setSelection(if (pref >= 0) pref else if (fallback >= 0) fallback else 0)
@@ -116,7 +210,7 @@ class MainActivity : Activity() {
                     }
                 }
             } catch (t: Throwable) {
-                runOnUiThread { statusText.text = "Cannot load versions (no internet?): ${t.message}" }
+                runOnUiThread { statusText.text = "Cannot load versions (no internet?)\n${t.message}" }
             }
         }.start()
     }
@@ -129,22 +223,33 @@ class MainActivity : Activity() {
             val installed = launcher.isInstalled(id)
             runOnUiThread {
                 if (busy) return@runOnUiThread
-                statusText.text = if (installed) "$id: installed" else "$id: not installed"
-                installBtn.text = if (installed) "Re-check files" else "Install $id"
-                installBtn.isEnabled = true
-                playBtn.isEnabled = installed
+                selectedInstalled = installed
+                statusText.text = if (installed) "$id is ready" else "$id will be downloaded on first play"
+                playBtn.text = if (installed) "PLAY" else "INSTALL"
+                playBtn.isEnabled = true
             }
         }.start()
     }
 
-    private fun install() {
+    // ------------------------------------------------------------------ play
+
+    private fun onPlay() {
         val id = selected() ?: return
         if (busy) return
+        if (accounts.selectedAccount() == null) {
+            Toast.makeText(this, "Add an account first", Toast.LENGTH_SHORT).show()
+            showAddAccount()
+            return
+        }
+        prefs.edit().putString("version", id).apply()
+        if (selectedInstalled) startGame(id) else install(id)
+    }
+
+    private fun install(id: String) {
         busy = true
-        installBtn.isEnabled = false
         playBtn.isEnabled = false
-        getSharedPreferences("blanc", MODE_PRIVATE).edit().putString("version", id).apply()
         Thread {
+            var ok = false
             try {
                 launcher.install(id) { stage, done, total ->
                     if (done == total || done % 25 == 0) {
@@ -155,23 +260,121 @@ class MainActivity : Activity() {
                         }
                     }
                 }
-                appendLog("$id installed")
+                ok = true
             } catch (t: Throwable) {
-                appendLog("Install failed: ${t.message}")
+                runOnUiThread { statusText.text = "Install failed: ${t.message}" }
             } finally {
                 runOnUiThread {
                     busy = false
                     progressBar.progress = 0
+                    playBtn.isEnabled = true
                 }
-                refreshStatus()
+            }
+            if (ok) {
+                selectedInstalled = true
+                runOnUiThread { startGame(id) }
             }
         }.start()
     }
 
-    private fun play() {
-        val id = selected() ?: return
+    private fun startGame(id: String) {
         startActivity(Intent(this, GameActivity::class.java).putExtra("version", id))
     }
 
-    private fun appendLog(msg: String) = runOnUiThread { logView.append(msg + "\n") }
+    // ------------------------------------------------------------------ settings
+
+    private fun showSettings() {
+        val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        val mem = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        val totalMb = (mem.totalMem / (1024 * 1024)).toInt()
+        val maxRam = ((totalMb / 2) / 128 * 128).coerceAtLeast(MIN_RAM)
+        val steps = (maxRam - MIN_RAM) / 128
+        val current = prefs.getInt(PREF_RAM, 0).let { if (it == 0) 0 else it.coerceIn(MIN_RAM, maxRam) }
+
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(4))
+        }
+        val ramText = TextView(this)
+        val seek = SeekBar(this).apply {
+            max = steps
+            progress = if (current == 0) steps / 2 else (current - MIN_RAM) / 128
+        }
+        fun update() {
+            ramText.text = "Game memory: ${MIN_RAM + seek.progress * 128} MB (device RAM $totalMb MB)"
+        }
+        update()
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) = update()
+            override fun onStartTrackingTouch(s: SeekBar?) {}
+            override fun onStopTrackingTouch(s: SeekBar?) {}
+        })
+        box.addView(ramText)
+        box.addView(seek)
+        box.addView(Button(this).apply {
+            text = "Test native engine"
+            setOnClickListener {
+                try {
+                    PojavRuntime.loadNative()
+                    Toast.makeText(this@MainActivity, "libpojavexec loaded OK", Toast.LENGTH_LONG).show()
+                } catch (t: Throwable) {
+                    Toast.makeText(this@MainActivity, "Engine failed: $t", Toast.LENGTH_LONG).show()
+                }
+            }
+        })
+        box.addView(Button(this).apply {
+            text = "Show last game log"
+            setOnClickListener { showLog() }
+        })
+
+        AlertDialog.Builder(this)
+            .setTitle("Settings")
+            .setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                prefs.edit().putInt(PREF_RAM, MIN_RAM + seek.progress * 128).apply()
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showLog() {
+        val f = GameLauncher.logFile(launcher.layout)
+        val text = if (f.exists()) f.readText().takeLast(12000) else "(no game log yet)"
+        val view = TextView(this).apply {
+            this.text = text.ifBlank { "(log is empty)" }
+            setTextIsSelectable(true)
+            textSize = 11f
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Game log")
+            .setView(ScrollView(this).apply { addView(view) })
+            .setPositiveButton("Close", null)
+            .show()
+    }
+
+    // ------------------------------------------------------------------ small helpers
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun card() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(CARD)
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+    }
+
+    private fun cardParams() = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) }
+
+    private fun label(t: String) = TextView(this).apply {
+        text = t
+        setTextColor(Color.LTGRAY)
+    }
+
+    companion object {
+        const val PREF_RAM = "ram_mb"
+        private const val MIN_RAM = 768
+        private val BG = Color.parseColor("#14161A")
+        private val CARD = Color.parseColor("#1E2128")
+        private val GREEN = Color.parseColor("#2E9E4F")
+    }
 }

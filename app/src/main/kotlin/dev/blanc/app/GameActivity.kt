@@ -13,6 +13,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
 import dev.blanc.core.BlancCore
+import dev.blanc.core.account.AccountStore
 import dev.blanc.core.launch.Account
 import dev.blanc.core.launch.GameLauncher
 import dev.blanc.core.launch.GameOptions
@@ -97,7 +98,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val memInfo = ActivityManager.MemoryInfo()
         (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memInfo)
         val totalRamMb = (memInfo.totalMem / (1024 * 1024)).toInt()
-        val profile = PerformanceProfile.forDevice(totalRamMb, Runtime.getRuntime().availableProcessors())
+        var profile = PerformanceProfile.forDevice(totalRamMb, Runtime.getRuntime().availableProcessors())
+        // RAM chosen in Settings (0 = automatic)
+        val ramPref = getSharedPreferences("blanc", MODE_PRIVATE).getInt(MainActivity.PREF_RAM, 0)
+        if (ramPref > 0) profile = profile.copy(maxRamMb = ramPref)
+        val account = AccountStore(File(root, "accounts.json")).selectedAccount() ?: Account.offline("Player")
         val nativeDir = applicationInfo.nativeLibraryDir
 
         // Big stack: HotSpot's main thread needs it.
@@ -108,7 +113,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                     version,
                     GameOptions(
                         gameDir = gameDir,
-                        account = Account.offline("Player"),
+                        account = account,
                         width = width,
                         height = height,
                         profile = profile,
