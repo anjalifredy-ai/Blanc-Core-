@@ -17,7 +17,7 @@ import java.io.File
  * same order as Amethyst's JREUtils.launchJavaVM:
  * env -> LD_LIBRARY_PATH -> dlopen JRE libs + renderer -> bridge window -> chdir -> JLI_Launch.
  *
- * Not covered yet: exit hooks (bytehook), MioLibPatcher agent, sound (libopenal).
+ * Not covered yet: exit hooks (bytehook), MioLibPatcher agent.
  */
 object PojavRuntime {
     const val RENDERER_LIB = "libgl4es.so"
@@ -63,7 +63,15 @@ object PojavRuntime {
         val tmp = File(context.cacheDir, "tmp").also { it.mkdirs() }
         val home = File(gameDir, "home").also { it.mkdirs() }
 
-        val ldPath = listOf("$jre/lib/server", "$jre/lib/jli", "$jre/lib", nativeDir).joinToString(":")
+        // Java 8 keeps its libraries in lib/aarch64, Java 9+ directly in lib.
+        val libDir = File(jre, "lib/aarch64").takeIf { File(it, "server/libjvm.so").isFile } ?: File(jre, "lib")
+        val ldPath = listOf(
+            "${libDir.path}/server",
+            "${libDir.path}/jli",
+            libDir.path,
+            "$jre/lib",
+            nativeDir,
+        ).joinToString(":")
         val env = mapOf(
             "POJAV_NATIVEDIR" to nativeDir,
             "JAVA_HOME" to jre,
@@ -88,9 +96,10 @@ object PojavRuntime {
 
         JREUtils.setLdLibraryPath(ldPath)
 
-        // Same order as Amethyst's initJavaRuntime. Missing optional libs are skipped.
-        for (rel in listOf("lib/libjli.so", "lib/server/libjvm.so", "lib/libverify.so", "lib/libjava.so", "lib/libnet.so", "lib/libnio.so")) {
-            val f = File(jre, rel)
+        // Same order as Amethyst's initJavaRuntime. Libraries that do not exist in this JRE layout are skipped.
+        val preload = listOf("libjli.so", "jli/libjli.so", "server/libjvm.so", "libverify.so", "libjava.so", "libnet.so", "libnio.so")
+        for (rel in preload) {
+            val f = File(libDir, rel)
             if (f.isFile) JREUtils.dlopen(f.absolutePath)
         }
         if (!JREUtils.dlopen("$nativeDir/$RENDERER_LIB")) {
