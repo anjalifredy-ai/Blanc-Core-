@@ -38,6 +38,8 @@ enum class GlRenderer(val libName: String, val amethystId: String) {
  * Not covered yet: exit hooks (bytehook), MioLibPatcher agent.
  */
 object PojavRuntime {
+    /** Extra diagnostics in the game log (LWJGL library loading, shader errors). Turn off for release. */
+    private const val DEBUG = true
 
     /** Loads libpojavexec into this (Android) VM. Its JNI_OnLoad needs org.lwjgl.glfw.CallbackBridge. */
     fun loadNative() {
@@ -45,20 +47,27 @@ object PojavRuntime {
     }
 
     /** Extra JVM arguments the bridge needs, on top of what GameLauncher already generates. */
-    fun bridgeJvmArgs(layout: RuntimeLayout, width: Int, height: Int, renderer: GlRenderer): List<String> = listOf(
-        "-Dos.name=Linux",
-        "-Dorg.lwjgl.opengl.libname=${renderer.libName}",
-        "-Dorg.lwjgl.vulkan.libname=libvulkan.so",
-        "-Dorg.lwjgl.freetype.libname=${File(layout.lwjglDir, "libfreetype.so").absolutePath}",
-        "-Dorg.lwjgl.system.allocator=system",
-        "-Dglfwstub.windowWidth=$width",
-        "-Dglfwstub.windowHeight=$height",
-        "-Dglfwstub.initEgl=false",
-        "-Djdk.lang.Process.launchMechanism=FORK",
-        "-Dlog4j2.formatMsgNoLookups=true",
-        "-Dfml.earlyprogresswindow=false",
-        "-XX:ActiveProcessorCount=${Runtime.getRuntime().availableProcessors()}",
-    )
+    fun bridgeJvmArgs(layout: RuntimeLayout, width: Int, height: Int, renderer: GlRenderer): List<String> {
+        val args = mutableListOf(
+            "-Dos.name=Linux",
+            "-Dorg.lwjgl.opengl.libname=${renderer.libName}",
+            "-Dorg.lwjgl.vulkan.libname=libvulkan.so",
+            "-Dorg.lwjgl.freetype.libname=${File(layout.lwjglDir, "libfreetype.so").absolutePath}",
+            "-Dorg.lwjgl.system.allocator=system",
+            "-Dglfwstub.windowWidth=$width",
+            "-Dglfwstub.windowHeight=$height",
+            "-Dglfwstub.initEgl=false",
+            "-Djdk.lang.Process.launchMechanism=FORK",
+            "-Dlog4j2.formatMsgNoLookups=true",
+            "-Dfml.earlyprogresswindow=false",
+            "-XX:ActiveProcessorCount=${Runtime.getRuntime().availableProcessors()}",
+        )
+        if (DEBUG) {
+            args += "-Dorg.lwjgl.util.Debug=true"
+            args += "-Dorg.lwjgl.util.DebugLoader=true"
+        }
+        return args
+    }
 
     /**
      * Blocks until the JVM exits. Run it on a thread with a big stack, in the :game process.
@@ -104,13 +113,16 @@ object PojavRuntime {
             "FORCE_VSYNC" to "false",
         )
         when (renderer) {
-            GlRenderer.GL4ES -> env += mapOf(
-                "LIBGL_ES" to "2",
-                "LIBGL_MIPMAP" to "3",
-                "LIBGL_NOERROR" to "1",
-                "LIBGL_NOINTOVLHACK" to "1",
-                "LIBGL_NORMALIZE" to "1",
-            )
+            GlRenderer.GL4ES -> {
+                env += mapOf(
+                    "LIBGL_ES" to "2",
+                    "LIBGL_MIPMAP" to "3",
+                    "LIBGL_NOERROR" to "1",
+                    "LIBGL_NOINTOVLHACK" to "1",
+                    "LIBGL_NORMALIZE" to "1",
+                )
+                if (DEBUG) env["LIBGL_LOGSHADERERROR"] = "1"
+            }
             GlRenderer.MOBILEGLUES -> env += mapOf(
                 "LIBGL_ES" to "3",
                 "MG_DIR_PATH" to File(context.filesDir, "MobileGlues").also { it.mkdirs() }.absolutePath,

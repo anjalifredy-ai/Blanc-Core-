@@ -3,6 +3,8 @@ package dev.blanc.app
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.Color
@@ -28,8 +30,8 @@ import java.io.File
 
 /**
  * Simple launcher screen (PojavLauncher style): account on top, version + PLAY at the bottom.
- * PLAY installs first when needed (game files, Java, LWJGL are downloaded automatically).
- * Settings: RAM, engine test, game log.
+ * PLAY installs first when needed (game files, Java, LWJGL, renderer are downloaded automatically).
+ * After a game run ends, a summary of the log is shown here (one screenshot / one tap to copy).
  */
 class MainActivity : Activity() {
     private lateinit var launcher: BlancLauncher
@@ -133,6 +135,43 @@ class MainActivity : Activity() {
         setContentView(page)
         refreshAccounts()
         loadVersions(prefs.getString("version", null))
+    }
+
+    override fun onResume() {
+        super.onResume()
+        showLastRunSummary()
+    }
+
+    // ------------------------------------------------------------------ last run summary
+
+    /** After the game process ended, show what the log says (once per run). */
+    private fun showLastRunSummary() {
+        val f = GameLauncher.logFile(launcher.layout)
+        if (!f.isFile) return
+        if (f.lastModified() <= prefs.getLong(PREF_LOG_SEEN, 0L)) return
+        val text = f.readText()
+        val ended = text.contains("Game process ended") || text.contains("game exited") || text.contains("launch failed")
+        if (!ended) return
+        prefs.edit().putLong(PREF_LOG_SEEN, f.lastModified()).apply()
+
+        val mg = Diagnostics.mobileGluesLog(filesDir)
+        val view = TextView(this).apply {
+            this.text = Diagnostics.summary(text, mg)
+            setTextIsSelectable(true)
+            textSize = 12f
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Last run ended")
+            .setView(ScrollView(this).apply { addView(view) })
+            .setPositiveButton("Copy full log") { _, _ ->
+                val full = text + (if (mg.isNotBlank()) "\n--- MobileGlues log ---\n$mg" else "")
+                val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("blanc-log", full))
+                Toast.makeText(this, "Log copied. Paste it in the chat.", Toast.LENGTH_LONG).show()
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     // ------------------------------------------------------------------ accounts
@@ -372,6 +411,7 @@ class MainActivity : Activity() {
 
     companion object {
         const val PREF_RAM = "ram_mb"
+        private const val PREF_LOG_SEEN = "log_seen"
         private const val MIN_RAM = 768
         private val BG = Color.parseColor("#14161A")
         private val CARD = Color.parseColor("#1E2128")
