@@ -18,6 +18,7 @@ import dev.blanc.core.launch.Account
 import dev.blanc.core.launch.GameLauncher
 import dev.blanc.core.launch.GameOptions
 import dev.blanc.core.runtime.PerformanceProfile
+import dev.blanc.core.runtime.Renderer
 import dev.blanc.core.runtime.RuntimeLayout
 import java.io.File
 
@@ -47,27 +48,20 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         setContentView(root)
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemUi()
+    }
+
     /** Back button = Escape in game. */
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (controls.gameControlsActive) {
-            sendBridgeKey(ControlsOverlay.KEY_ESCAPE, true)
-            sendBridgeKey(ControlsOverlay.KEY_ESCAPE, false)
+        if (controls.enabled) {
+            org.lwjgl.glfw.CallbackBridge.sendKey(ControlsOverlay.KEY_ESCAPE, 0, true, 0)
+            org.lwjgl.glfw.CallbackBridge.sendKey(ControlsOverlay.KEY_ESCAPE, 0, false, 0)
         } else {
             super.onBackPressed()
         }
-    }
-
-    /** Resolve the Java bridge at runtime so Kotlin compilation doesn't need its source symbol. */
-    private fun sendBridgeKey(key: Int, down: Boolean) {
-        val bridge = Class.forName("org.lwjgl.glfw.CallbackBridge")
-        bridge.getMethod(
-            "sendKey",
-            Int::class.javaPrimitiveType,
-            Int::class.javaPrimitiveType,
-            Boolean::class.javaPrimitiveType,
-            Int::class.javaPrimitiveType,
-        ).invoke(null, key, 0, down, 0)
     }
 
     @Suppress("DEPRECATION")
@@ -78,11 +72,6 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
             View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
             View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) hideSystemUi()
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {}
@@ -116,6 +105,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         if (ramPref > 0) profile = profile.copy(maxRamMb = ramPref)
         val account = AccountStore(File(root, "accounts.json")).selectedAccount() ?: Account.offline("Player")
         val nativeDir = applicationInfo.nativeLibraryDir
+        val glRenderer = GlRenderer.forVersion(version)
 
         // Big stack: HotSpot's main thread needs it.
         Thread(null, {
@@ -129,13 +119,16 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                         width = width,
                         height = height,
                         profile = profile,
+                        renderer = if (glRenderer == GlRenderer.GL4ES) Renderer.GL4ES else Renderer.MOBILEGL,
                         // java.library.path: LWJGL natives + this app's native libs (libpojavexec)
                         nativesDir = File("${layout.lwjglDir.absolutePath}:$nativeDir"),
-                        extraJvmArgs = PojavRuntime.bridgeJvmArgs(layout, width, height),
+                        extraJvmArgs = PojavRuntime.bridgeJvmArgs(layout, width, height, glRenderer),
                     ),
                 )
-                PojavRuntime.launch(this, surface, prepared, gameDir, logFile, width, height) {
-                    controls.gameControlsActive = true
+                PojavRuntime.launch(
+                    this, surface, prepared, gameDir, logFile, width, height, glRenderer, layout.lwjglDir,
+                ) {
+                    controls.enabled = true
                 }
             } catch (t: Throwable) {
                 Log.e(TAG, "launch failed", t)

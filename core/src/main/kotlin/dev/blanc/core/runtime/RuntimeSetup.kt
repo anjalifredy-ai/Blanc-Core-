@@ -19,7 +19,7 @@ class RuntimeSetup(
 
     /**
      * Makes sure a Java runtime that satisfies [required] is installed (downloads it if not).
-     * The exact bucket is preferred: Java 8 for <= 8, 17 for 9..17, 21 for 18..21.
+     * The exact bucket is preferred: Java 8 for <= 8, 17 for 9..17, 21 for 18..21, 25 for 22..25.
      * Returns the installed Java major version.
      */
     fun ensureJava(required: Int, progress: ProgressListener = ProgressListener.None): Int {
@@ -41,39 +41,38 @@ class RuntimeSetup(
         return major
     }
 
-    /** Downloads the LWJGL jars, the arm64 natives and OpenAL into runtime/lwjgl. */
+    /** Downloads the LWJGL jars, the arm64 natives, OpenAL and MobileGlues into runtime/lwjgl. */
     fun ensureLwjgl(progress: ProgressListener = ProgressListener.None) {
         if (hasLwjgl()) return
         layout.lwjglDir.mkdirs()
         val jars = DefaultRuntime.lwjglJars
-        val total = jars.size + 2
+        val total = jars.size + 3
         jars.forEachIndexed { i, f ->
             dl.download(f.url, File(layout.lwjglDir, f.name), f.sha1)
             progress.onProgress("lwjgl", i + 1, total)
         }
 
-        val natives = DefaultRuntime.lwjglNativesAar
-        val nativesFile = File(layout.base, "downloads/${natives.name}")
-        dl.download(natives.url, nativesFile, natives.sha1)
-        try {
-            val wanted = DefaultRuntime.nativeLibs.associate { (DefaultRuntime.NATIVES_PREFIX + it) to it }
-            extractFlat(nativesFile, wanted)
-        } finally {
-            nativesFile.delete()
-        }
+        val wantedNatives = DefaultRuntime.nativeLibs.associate { (DefaultRuntime.NATIVES_PREFIX + it) to it }
+        fromAar(DefaultRuntime.lwjglNativesAar, wantedNatives)
         progress.onProgress("lwjgl", jars.size + 1, total)
 
-        val openal = DefaultRuntime.openalAar
-        val openalFile = File(layout.base, "downloads/${openal.name}")
-        dl.download(openal.url, openalFile, openal.sha1)
-        try {
-            extractFlat(openalFile, mapOf(DefaultRuntime.OPENAL_ENTRY to "libopenal.so"))
-        } finally {
-            openalFile.delete()
-        }
+        fromAar(DefaultRuntime.openalAar, mapOf(DefaultRuntime.OPENAL_ENTRY to "libopenal.so"))
+        progress.onProgress("lwjgl", jars.size + 2, total)
+
+        fromAar(DefaultRuntime.mobileGluesAar, mapOf(DefaultRuntime.MOBILEGLUES_ENTRY to "libmobileglues.so"))
 
         File(layout.lwjglDir, ".installed").writeText(DefaultRuntime.LWJGL_VERSION)
         progress.onProgress("lwjgl", total, total)
+    }
+
+    private fun fromAar(spec: RemoteFile, wanted: Map<String, String>) {
+        val file = File(layout.base, "downloads/${spec.name}")
+        dl.download(spec.url, file, spec.sha1)
+        try {
+            extractFlat(file, wanted)
+        } finally {
+            file.delete()
+        }
     }
 
     /**

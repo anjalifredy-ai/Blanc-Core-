@@ -12,6 +12,24 @@ import net.kdt.pojavlaunch.utils.JREUtils
 import org.lwjgl.glfw.CallbackBridge
 import java.io.File
 
+/** OpenGL renderer used by the game. */
+enum class GlRenderer(val libName: String, val amethystId: String) {
+    /** Old GLSL only: Minecraft 1.13 - 1.16.x. */
+    GL4ES("libgl4es.so", "opengles2"),
+
+    /** Modern GLSL (150+) on GLES 3: Minecraft 1.17 and newer. */
+    MOBILEGLUES("libmobileglues.so", "opengles_mobileglues");
+
+    companion object {
+        fun forVersion(id: String): GlRenderer {
+            val parts = id.split('.')
+            val major = parts[0].toIntOrNull() ?: return MOBILEGLUES
+            val minor = parts.getOrNull(1)?.toIntOrNull() ?: 0
+            return if (major == 1 && minor <= 16) GL4ES else MOBILEGLUES
+        }
+    }
+}
+
 /**
  * Starts the game through libpojavexec (the Amethyst/PojavLauncher native bridge), following the
  * same order as Amethyst's JREUtils.launchJavaVM:
@@ -20,7 +38,6 @@ import java.io.File
  * Not covered yet: exit hooks (bytehook), MioLibPatcher agent.
  */
 object PojavRuntime {
-    const val RENDERER_LIB = "libgl4es.so"
 
     /** Loads libpojavexec into this (Android) VM. Its JNI_OnLoad needs org.lwjgl.glfw.CallbackBridge. */
     fun loadNative() {
@@ -28,9 +45,9 @@ object PojavRuntime {
     }
 
     /** Extra JVM arguments the bridge needs, on top of what GameLauncher already generates. */
-    fun bridgeJvmArgs(layout: RuntimeLayout, width: Int, height: Int): List<String> = listOf(
+    fun bridgeJvmArgs(layout: RuntimeLayout, width: Int, height: Int, renderer: GlRenderer): List<String> = listOf(
         "-Dos.name=Linux",
-        "-Dorg.lwjgl.opengl.libname=$RENDERER_LIB",
+        "-Dorg.lwjgl.opengl.libname=${renderer.libName}",
         "-Dorg.lwjgl.vulkan.libname=libvulkan.so",
         "-Dorg.lwjgl.freetype.libname=${File(layout.lwjglDir, "libfreetype.so").absolutePath}",
         "-Dorg.lwjgl.system.allocator=system",
@@ -55,6 +72,8 @@ object PojavRuntime {
         logFile: File,
         width: Int,
         height: Int,
+        renderer: GlRenderer,
+        lwjglDir: File,
         onStarting: () -> Unit = {},
     ): Int {
         loadNative()
@@ -70,24 +89,35 @@ object PojavRuntime {
             "${libDir.path}/jli",
             libDir.path,
             "$jre/lib",
+            lwjglDir.path, // libmobileglues.so, libopenal.so, LWJGL natives
             nativeDir,
         ).joinToString(":")
-        val env = mapOf(
+
+        val env = mutableMapOf(
             "POJAV_NATIVEDIR" to nativeDir,
             "JAVA_HOME" to jre,
             "HOME" to home.absolutePath,
             "TMPDIR" to tmp.absolutePath,
             "LD_LIBRARY_PATH" to ldPath,
             "PATH" to "$jre/bin:" + (Os.getenv("PATH") ?: ""),
-            // Renderer: gl4es on GLES 2.0
-            "AMETHYST_RENDERER" to "opengles2",
-            "LIBGL_ES" to "2",
-            "LIBGL_MIPMAP" to "3",
-            "LIBGL_NOERROR" to "1",
-            "LIBGL_NOINTOVLHACK" to "1",
-            "LIBGL_NORMALIZE" to "1",
+            "AMETHYST_RENDERER" to renderer.amethystId,
             "FORCE_VSYNC" to "false",
         )
+        when (renderer) {
+            GlRenderer.GL4ES -> env += mapOf(
+                "LIBGL_ES" to "2",
+                "LIBGL_MIPMAP" to "3",
+                "LIBGL_NOERROR" to "1",
+                "LIBGL_NOINTOVLHACK" to "1",
+                "LIBGL_NORMALIZE" to "1",
+            )
+            GlRenderer.MOBILEGLUES -> env += mapOf(
+                "LIBGL_ES" to "3",
+                "MG_DIR_PATH" to File(context.filesDir, "MobileGlues").also { it.mkdirs() }.absolutePath,
+                // MobileGlues also acts as the EGL library for the bridge
+                "POJAVEXEC_EGL" to "libmobileglues.so",
+            )
+        }
         for ((k, v) in env) Os.setenv(k, v, true)
         for (e in prepared.envVars) {
             val i = e.indexOf('=')
@@ -102,14 +132,19 @@ object PojavRuntime {
             val f = File(libDir, rel)
             if (f.isFile) JREUtils.dlopen(f.absolutePath)
         }
-        if (!JREUtils.dlopen("$nativeDir/$RENDERER_LIB")) {
-            logFile.appendText("WARNING: could not load renderer $RENDERER_LIB\n")
+        val rendererPath = when (renderer) {
+            GlRenderer.GL4ES -> "$nativeDir/${renderer.libName}"
+            GlRenderer.MOBILEGLUES -> File(lwjglDir, renderer.libName).absolutePath
+        }
+        if (!JREUtils.dlopen(rendererPath)) {
+            logFile.appendText("WARNING: could not load renderer $rendererPath\n")
         }
 
         // Game output goes to latest.log (the file must exist before begin()).
         logFile.parentFile?.mkdirs()
         if (!logFile.exists()) logFile.createNewFile()
         Logger.begin(logFile.absolutePath)
+        logFile.appendText("Renderer: ${renderer.name}\n")
 
         // Without this, a JVM abort (SIGABRT) makes libpojavexec dereference a null exit handler.
         ExitActivity.logPath = logFile.absolutePath

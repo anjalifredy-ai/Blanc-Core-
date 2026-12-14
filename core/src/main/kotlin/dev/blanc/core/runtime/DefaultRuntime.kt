@@ -8,8 +8,8 @@ data class RemoteFile(val name: String, val url: String, val sha1: String)
  * - Java: AngelAuraMC/angelauramc-openjdk-build public release assets (Android arm64 builds).
  *   SHA-1 values are pinned; if upstream replaces an asset, the download is rejected and these
  *   values must be updated.
- * - LWJGL and OpenAL: jars and arm64 natives from AngelAuraMC/Amethyst-Android at a pinned commit.
- *   Those components are LGPL-3.0 licensed.
+ * - LWJGL, OpenAL and MobileGlues: jars and arm64 natives from AngelAuraMC/Amethyst-Android at a
+ *   pinned commit. Those components are LGPL-3.0 licensed (MobileGlues: see its own license).
  */
 object DefaultRuntime {
     private const val JRE_BASE = "https://github.com/AngelAuraMC/angelauramc-openjdk-build/releases/download"
@@ -19,7 +19,7 @@ object DefaultRuntime {
     private const val LWJGL_JARS = "$AMETHYST_RAW/src/main/assets/components/lwjgl3/3.3.3"
 
     /** Written into runtime/lwjgl/.installed so a changed pin triggers a re-download. */
-    const val LWJGL_VERSION = "3.3.3@9423d60+openal"
+    const val LWJGL_VERSION = "3.3.3@9423d60+openal+mg"
 
     /** Java major version -> Android arm64 JRE archive. */
     val java: Map<Int, RemoteFile> = mapOf(
@@ -37,6 +37,11 @@ object DefaultRuntime {
             "jre21-android-arm64.tar.xz",
             "$JRE_BASE/download_jre21/jre21-android-arm64.tar.xz",
             "524b8e71aa39dbceedfa4c24149886607aa19387",
+        ),
+        25 to RemoteFile(
+            "jre25-android-arm64.tar.xz",
+            "$JRE_BASE/download_jre25/jre25-android-arm64.tar.xz",
+            "d790e2a32f2108d322fb429eb4980eeb8cb3167a",
         ),
     )
 
@@ -77,4 +82,12 @@ object DefaultRuntime {
         "b23bd87f8b5ca6f2c69085536ddfd67820260ed9",
     )
     const val OPENAL_ENTRY = "jni/arm64-v8a/libopenal.so"
+
+    /** MobileGlues: modern OpenGL (GLSL 150+) on top of GLES 3. Needed for Minecraft 1.17 and newer. */
+    val mobileGluesAar = RemoteFile(
+        "MobileGlues-release.aar",
+        "$AMETHYST_RAW/libs/MobileGlues-release.aar",
+        "d3a36823a2d7cc700608cafb1b4dbfe5f3451c32",
+    )
+    const val MOBILEGLUES_ENTRY = "jni/arm64-v8a/libmobileglues.so"
 }

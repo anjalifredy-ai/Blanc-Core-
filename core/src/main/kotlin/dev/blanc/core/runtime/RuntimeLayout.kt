@@ -43,7 +43,7 @@ class RuntimeLayout(root: File) {
 
 object JavaSelector {
     /** Java versions the runtime pack can ship. */
-    val supported = listOf(8, 17, 21)
+    val supported = listOf(8, 17, 21, 25)
 
     /**
      * Smallest available runtime that is at least [required], or null if none.
