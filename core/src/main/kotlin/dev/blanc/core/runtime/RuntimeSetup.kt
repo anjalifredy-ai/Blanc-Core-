@@ -41,46 +41,59 @@ class RuntimeSetup(
         return major
     }
 
-    /** Downloads the LWJGL jars and extracts the arm64 natives into runtime/lwjgl. */
+    /** Downloads the LWJGL jars, the arm64 natives and OpenAL into runtime/lwjgl. */
     fun ensureLwjgl(progress: ProgressListener = ProgressListener.None) {
         if (hasLwjgl()) return
         layout.lwjglDir.mkdirs()
         val jars = DefaultRuntime.lwjglJars
-        val total = jars.size + 1
+        val total = jars.size + 2
         jars.forEachIndexed { i, f ->
             dl.download(f.url, File(layout.lwjglDir, f.name), f.sha1)
             progress.onProgress("lwjgl", i + 1, total)
         }
-        val aarSpec = DefaultRuntime.lwjglNativesAar
-        val aar = File(layout.base, "downloads/${aarSpec.name}")
-        dl.download(aarSpec.url, aar, aarSpec.sha1)
+
+        val natives = DefaultRuntime.lwjglNativesAar
+        val nativesFile = File(layout.base, "downloads/${natives.name}")
+        dl.download(natives.url, nativesFile, natives.sha1)
         try {
-            extractNatives(aar)
+            val wanted = DefaultRuntime.nativeLibs.associate { (DefaultRuntime.NATIVES_PREFIX + it) to it }
+            extractFlat(nativesFile, wanted)
         } finally {
-            aar.delete()
+            nativesFile.delete()
         }
+        progress.onProgress("lwjgl", jars.size + 1, total)
+
+        val openal = DefaultRuntime.openalAar
+        val openalFile = File(layout.base, "downloads/${openal.name}")
+        dl.download(openal.url, openalFile, openal.sha1)
+        try {
+            extractFlat(openalFile, mapOf(DefaultRuntime.OPENAL_ENTRY to "libopenal.so"))
+        } finally {
+            openalFile.delete()
+        }
+
         File(layout.lwjglDir, ".installed").writeText(DefaultRuntime.LWJGL_VERSION)
         progress.onProgress("lwjgl", total, total)
     }
 
-    /** Only allow-listed flat library names are written, so there is no path traversal. */
-    private fun extractNatives(aar: File) {
+    /**
+     * Extracts the given zip entries into runtime/lwjgl under fixed, flat names ([wanted] maps
+     * entry name -> file name), so there is no path traversal. Fails if one is missing.
+     */
+    private fun extractFlat(archive: File, wanted: Map<String, String>) {
         val found = mutableSetOf<String>()
-        ZipInputStream(aar.inputStream().buffered()).use { zis ->
+        ZipInputStream(archive.inputStream().buffered()).use { zis ->
             var e = zis.nextEntry
             while (e != null) {
-                val name = e.name
-                if (!e.isDirectory && name.startsWith(DefaultRuntime.NATIVES_PREFIX)) {
-                    val lib = name.removePrefix(DefaultRuntime.NATIVES_PREFIX)
-                    if (lib in DefaultRuntime.nativeLibs) {
-                        File(layout.lwjglDir, lib).outputStream().use { zis.copyTo(it) }
-                        found += lib
-                    }
+                val target = wanted[e.name]
+                if (!e.isDirectory && target != null) {
+                    File(layout.lwjglDir, target).outputStream().use { zis.copyTo(it) }
+                    found += e.name
                 }
                 e = zis.nextEntry
             }
         }
-        val missing = DefaultRuntime.nativeLibs - found
-        check(missing.isEmpty()) { "LWJGL natives missing in package: $missing" }
+        val missing = wanted.keys - found
+        check(missing.isEmpty()) { "Missing in package: $missing" }
     }
 }

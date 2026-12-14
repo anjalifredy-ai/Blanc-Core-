@@ -8,8 +8,8 @@ data class RemoteFile(val name: String, val url: String, val sha1: String)
  * - Java: AngelAuraMC/angelauramc-openjdk-build public release assets (Android arm64 builds).
  *   SHA-1 values are pinned; if upstream replaces an asset, the download is rejected and these
  *   values must be updated.
- * - LWJGL: jars and arm64 natives from AngelAuraMC/Amethyst-Android at a pinned commit.
- *   LWJGL jar/natives from that project are LGPL-3.0 licensed.
+ * - LWJGL and OpenAL: jars and arm64 natives from AngelAuraMC/Amethyst-Android at a pinned commit.
+ *   Those components are LGPL-3.0 licensed.
  */
 object DefaultRuntime {
     private const val JRE_BASE = "https://github.com/AngelAuraMC/angelauramc-openjdk-build/releases/download"
@@ -19,7 +19,7 @@ object DefaultRuntime {
     private const val LWJGL_JARS = "$AMETHYST_RAW/src/main/assets/components/lwjgl3/3.3.3"
 
     /** Written into runtime/lwjgl/.installed so a changed pin triggers a re-download. */
-    const val LWJGL_VERSION = "3.3.3@9423d60"
+    const val LWJGL_VERSION = "3.3.3@9423d60+openal"
 
     /** Java major version -> Android arm64 JRE archive. */
     val java: Map<Int, RemoteFile> = mapOf(
@@ -69,4 +69,12 @@ object DefaultRuntime {
         "liblwjgl_tinyfd.so",
         "libfreetype.so",
     )
+
+    /** OpenAL Soft (sound) prebuilt for Android; only its arm64-v8a library is used. */
+    val openalAar = RemoteFile(
+        "openal-soft-release.aar",
+        "$AMETHYST_RAW/libs/openal-soft-release.aar",
+        "b23bd87f8b5ca6f2c69085536ddfd67820260ed9",
+    )
+    const val OPENAL_ENTRY = "jni/arm64-v8a/libopenal.so"
 }
