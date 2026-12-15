@@ -56,7 +56,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     /** Back button = Escape in game. */
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (controls.enabled) {
+        if (controls.gameControlsActive) {
             org.lwjgl.glfw.CallbackBridge.sendKey(ControlsOverlay.KEY_ESCAPE, 0, true, 0)
             org.lwjgl.glfw.CallbackBridge.sendKey(ControlsOverlay.KEY_ESCAPE, 0, false, 0)
         } else {
@@ -128,7 +128,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 PojavRuntime.launch(
                     this, surface, prepared, gameDir, logFile, width, height, glRenderer, layout.lwjglDir,
                 ) {
-                    controls.enabled = true
+                    controls.gameControlsActive = true
                 }
             } catch (t: Throwable) {
                 Log.e(TAG, "launch failed", t)
