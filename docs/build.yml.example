@@ -5,9 +5,11 @@ on:
     branches: [phase-2, core-v0.1, main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   apk:
-    # Pinned: ubuntu-latest moved to a new image where android-actions/setup-android failed.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -17,7 +19,6 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      # The runner image already has the Android SDK; only the licenses must be accepted.
       - name: Accept Android SDK licenses
         run: |
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
@@ -32,11 +33,42 @@ jobs:
         run: gradle :core:test --no-daemon
 
       - name: Build debug APK
-        run: gradle :app:assembleDebug --no-daemon
+        id: build
+        run: |
+          set +e
+          gradle :app:assembleDebug --no-daemon > build.log 2>&1
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+          tail -n 60 build.log
+          exit 0
+
+      - name: Publish build result (branch ci-logs)
+        if: always()
+        run: |
+          mkdir -p /tmp/ci && cd /tmp/ci
+          {
+            echo "commit: $GITHUB_SHA"
+            echo "gradle exit code: ${{ steps.build.outputs.code }}"
+            echo
+            grep -n -A3 -E "^e: |error:|CMake Error|What went wrong|Execution failed|FAILED" "$GITHUB_WORKSPACE/build.log" | head -120
+            echo
+            echo "--- tail ---"
+            tail -n 40 "$GITHUB_WORKSPACE/build.log"
+          } > ci-result.txt
+          git init -q
+          git checkout -q -b ci-logs
+          git config user.name ci
+          git config user.email ci@users.noreply.github.com
+          git add ci-result.txt
+          git commit -q -m "ci result $GITHUB_SHA"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-logs
 
       - name: Upload APK
-        if: success()
+        if: steps.build.outputs.code == '0'
         uses: actions/upload-artifact@v4
         with:
           name: blanc-core-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+
+      - name: Fail if the build failed
+        if: steps.build.outputs.code != '0'
+        run: exit 1
