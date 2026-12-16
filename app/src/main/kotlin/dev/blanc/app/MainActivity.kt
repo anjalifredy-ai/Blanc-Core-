@@ -32,6 +32,9 @@ import java.io.File
  * Simple launcher screen (PojavLauncher style): account on top, version + PLAY at the bottom.
  * PLAY installs first when needed (game files, Java, LWJGL, renderer are downloaded automatically).
  * After a game run ends, a summary of the log is shown here (one screenshot / one tap to copy).
+ *
+ * Note: inside TextView(...).apply { } the name `text` means the TextView's own property, so local
+ * variables that hold log text must not be called `text`.
  */
 class MainActivity : Activity() {
     private lateinit var launcher: BlancLauncher
@@ -149,23 +152,28 @@ class MainActivity : Activity() {
         val f = GameLauncher.logFile(launcher.layout)
         if (!f.isFile) return
         if (f.lastModified() <= prefs.getLong(PREF_LOG_SEEN, 0L)) return
-        val text = f.readText()
-        val ended = text.contains("Game process ended") || text.contains("game exited") || text.contains("launch failed")
+        val logText = f.readText()
+        val ended = logText.contains("Game process ended") ||
+            logText.contains("game exited") ||
+            logText.contains("launch failed")
         if (!ended) return
         prefs.edit().putLong(PREF_LOG_SEEN, f.lastModified()).apply()
 
-        val mg = Diagnostics.mobileGluesLog(filesDir)
-        val view = TextView(this).apply {
-            this.text = Diagnostics.summary(text, mg)
-            setTextIsSelectable(true)
-            textSize = 12f
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-        }
+        val mgLog = Diagnostics.mobileGluesLog(filesDir)
+        val summary = Diagnostics.summary(logText, mgLog)
+        val view = TextView(this)
+        view.text = summary
+        view.setTextIsSelectable(true)
+        view.textSize = 12f
+        view.setPadding(dp(14), dp(10), dp(14), dp(10))
+
+        val scroll = ScrollView(this)
+        scroll.addView(view)
         AlertDialog.Builder(this)
             .setTitle("Last run ended")
-            .setView(ScrollView(this).apply { addView(view) })
+            .setView(scroll)
             .setPositiveButton("Copy full log") { _, _ ->
-                val full = text + (if (mg.isNotBlank()) "\n--- MobileGlues log ---\n$mg" else "")
+                val full = logText + (if (mgLog.isNotBlank()) "\n--- MobileGlues log ---\n$mgLog" else "")
                 val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("blanc-log", full))
                 Toast.makeText(this, "Log copied. Paste it in the chat.", Toast.LENGTH_LONG).show()
@@ -195,10 +203,9 @@ class MainActivity : Activity() {
     }
 
     private fun showAddAccount() {
-        val input = EditText(this).apply {
-            hint = "Username (3-16 letters, digits, _)"
-            setSingleLine()
-        }
+        val input = EditText(this)
+        input.hint = "Username (3-16 letters, digits, _)"
+        input.setSingleLine()
         AlertDialog.Builder(this)
             .setTitle("New offline account")
             .setView(input)
@@ -378,16 +385,17 @@ class MainActivity : Activity() {
 
     private fun showLog() {
         val f = GameLauncher.logFile(launcher.layout)
-        val text = if (f.exists()) f.readText().takeLast(12000) else "(no game log yet)"
-        val view = TextView(this).apply {
-            this.text = text.ifBlank { "(log is empty)" }
-            setTextIsSelectable(true)
-            textSize = 11f
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-        }
+        val content = if (f.exists()) f.readText().takeLast(12000) else "(no game log yet)"
+        val view = TextView(this)
+        view.text = content.ifBlank { "(log is empty)" }
+        view.setTextIsSelectable(true)
+        view.textSize = 11f
+        view.setPadding(dp(12), dp(12), dp(12), dp(12))
+        val scroll = ScrollView(this)
+        scroll.addView(view)
         AlertDialog.Builder(this)
             .setTitle("Game log")
-            .setView(ScrollView(this).apply { addView(view) })
+            .setView(scroll)
             .setPositiveButton("Close", null)
             .show()
     }
