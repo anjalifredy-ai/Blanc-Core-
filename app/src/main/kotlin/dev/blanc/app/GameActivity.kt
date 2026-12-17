@@ -20,6 +20,7 @@ import dev.blanc.core.launch.GameOptions
 import dev.blanc.core.runtime.PerformanceProfile
 import dev.blanc.core.runtime.Renderer
 import dev.blanc.core.runtime.RuntimeLayout
+import org.lwjgl.glfw.CallbackBridge
 import java.io.File
 
 /**
@@ -57,8 +58,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
         if (controls.gameControlsActive) {
-            org.lwjgl.glfw.CallbackBridge.sendKey(ControlsOverlay.KEY_ESCAPE, 0, true, 0)
-            org.lwjgl.glfw.CallbackBridge.sendKey(ControlsOverlay.KEY_ESCAPE, 0, false, 0)
+            CallbackBridge.sendKey(ControlsOverlay.KEY_ESCAPE, 0, true, 0)
+            CallbackBridge.sendKey(ControlsOverlay.KEY_ESCAPE, 0, false, 0)
         } else {
             super.onBackPressed()
         }
