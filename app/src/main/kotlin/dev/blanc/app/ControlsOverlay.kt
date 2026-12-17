@@ -16,7 +16,7 @@ import kotlin.math.min
 /**
  * On-screen controls drawn over the game surface:
  * - left: joystick (W/A/S/D)
- * - right: Jump / Sneak / Inventory buttons, hotbar scroll, Pause
+ * - right: Jump / Sneak / Inventory buttons, hotbar scroll, Pause, F3 (debug screen with FPS)
  * - anywhere else: touch-look. While the game grabs the mouse: drag = look, tap = right click
  *   (place/use), long press = hold left click (mine/attack). In menus: finger = cursor, tap = click.
  *
@@ -35,9 +35,10 @@ class ControlsOverlay(context: Context) : View(context) {
     private val sneak = Btn("SNEAK", KEY_LSHIFT)
     private val inv = Btn("INV", KEY_E)
     private val pause = Btn("ESC", KEY_ESCAPE)
+    private val f3 = Btn("F3", KEY_F3)
     private val prev = Btn("<", 0, scroll = 1)
     private val next = Btn(">", 0, scroll = -1)
-    private val buttons = listOf(jump, sneak, inv, pause, prev, next)
+    private val buttons = listOf(jump, sneak, inv, pause, f3, prev, next)
 
     private var joyX = 0f
     private var joyY = 0f
@@ -55,6 +56,11 @@ class ControlsOverlay(context: Context) : View(context) {
     private var lookStartTime = 0L
     private var lookMoved = false
     private var holdingLeft = false
+
+    /** Game window pixels per screen pixel (1 = native; below 1 when the render resolution is reduced). */
+    @Volatile
+    var cursorScale = 1f
+
     private var cursorX = 0f
     private var cursorY = 0f
 
@@ -94,6 +100,7 @@ class ControlsOverlay(context: Context) : View(context) {
         sneak.apply { cx = w - r * 1.6f; cy = h - r * 1.5f; this.r = r }
         inv.apply { cx = w - r * 4.0f; cy = h - r * 1.5f; this.r = r }
         pause.apply { cx = w * 0.5f; cy = r * 1.2f; this.r = r * 0.8f }
+        f3.apply { cx = w * 0.5f - r * 2.2f; cy = r * 1.2f; this.r = r * 0.8f }
         prev.apply { cx = w - r * 4.0f; cy = r * 1.2f; this.r = r * 0.8f }
         next.apply { cx = w - r * 1.6f; cy = r * 1.2f; this.r = r * 0.8f }
         cursorX = w / 2f
@@ -153,8 +160,8 @@ class ControlsOverlay(context: Context) : View(context) {
             lookStartTime = System.currentTimeMillis()
             lookMoved = false
             if (!CallbackBridge.grabbing) {
-                cursorX = x
-                cursorY = y
+                cursorX = x * cursorScale
+                cursorY = y * cursorScale
                 CallbackBridge.sendCursorPos(cursorX, cursorY)
             }
             handler.postDelayed(longPress, LONG_PRESS_MS)
@@ -170,8 +177,8 @@ class ControlsOverlay(context: Context) : View(context) {
                     cursorX += (x - lookLastX) * LOOK_SENSITIVITY
                     cursorY += (y - lookLastY) * LOOK_SENSITIVITY
                 } else {
-                    cursorX = x
-                    cursorY = y
+                    cursorX = x * cursorScale
+                    cursorY = y * cursorScale
                 }
                 lookLastX = x
                 lookLastY = y
@@ -246,6 +253,7 @@ class ControlsOverlay(context: Context) : View(context) {
         const val KEY_E = 69
         const val KEY_SPACE = 32
         const val KEY_ESCAPE = 256
+        const val KEY_F3 = 292
         const val KEY_LSHIFT = 340
         const val MOUSE_LEFT = 0
         const val MOUSE_RIGHT = 1

@@ -17,19 +17,25 @@ import dev.blanc.core.account.AccountStore
 import dev.blanc.core.launch.Account
 import dev.blanc.core.launch.GameLauncher
 import dev.blanc.core.launch.GameOptions
+import dev.blanc.core.runtime.OptionsPreset
 import dev.blanc.core.runtime.PerformanceProfile
 import dev.blanc.core.runtime.Renderer
 import dev.blanc.core.runtime.RuntimeLayout
 import org.lwjgl.glfw.CallbackBridge
 import java.io.File
+import kotlin.math.max
 
 /**
  * Full-screen game surface with on-screen controls. Runs in the ":game" process and starts
  * Minecraft through libpojavexec (see PojavRuntime). Output and errors go to
  * <files>/blanc/logs/latest.log.
+ *
+ * Performance: on high-resolution screens the game renders at a lower resolution and the system
+ * scales it up (see [resolutionScale]); first-run game options are tuned for phones.
  */
 class GameActivity : Activity(), SurfaceHolder.Callback {
     private var started = false
+    private var sizeApplied = false
     private lateinit var controls: ControlsOverlay
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,11 +85,35 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         if (started) return
+        val scale = resolutionScale(max(width, height))
+        if (!sizeApplied && scale < 1f) {
+            // Render at a lower resolution; the system scales it to the screen. This triggers
+            // surfaceChanged again with the smaller size, and the game starts then.
+            sizeApplied = true
+            controls.cursorScale = scale
+            holder.setFixedSize((width * scale).toInt().coerceAtLeast(480), (height * scale).toInt().coerceAtLeast(270))
+            return
+        }
         started = true
         startGame(holder.surface, width, height)
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {}
+
+    /**
+     * Render resolution factor. Automatic: 80% on very high-resolution screens (2200 px or more on
+     * the long side), 90% from 1800 px, otherwise native. A fixed value (40-100) can be stored in
+     * the "res_scale" preference.
+     */
+    private fun resolutionScale(longSidePx: Int): Float {
+        val pref = getSharedPreferences("blanc", MODE_PRIVATE).getInt("res_scale", 0)
+        if (pref in 40..100) return pref / 100f
+        return when {
+            longSidePx >= 2200 -> 0.8f
+            longSidePx >= 1800 -> 0.9f
+            else -> 1f
+        }
+    }
 
     private fun startGame(surface: Surface, width: Int, height: Int) {
         val version = intent.getStringExtra("version")
@@ -107,11 +137,15 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val account = AccountStore(File(root, "accounts.json")).selectedAccount() ?: Account.offline("Player")
         val nativeDir = applicationInfo.nativeLibraryDir
         val glRenderer = GlRenderer.forVersion(version)
+        val tier = profile.tier
 
         // Big stack: HotSpot's main thread needs it.
         Thread(null, {
             val code = try {
                 val gameDir = File(root, "game")
+                if (OptionsPreset.writeIfMissing(gameDir, tier)) {
+                    logFile.appendText("First run: performance options written (${tier.name})\n")
+                }
                 val prepared = GameLauncher(BlancCore(root), layout).prepare(
                     version,
                     GameOptions(
