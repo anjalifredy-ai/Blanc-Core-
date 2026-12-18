@@ -123,12 +123,16 @@ object PojavRuntime {
                 )
                 if (DEBUG) env["LIBGL_LOGSHADERERROR"] = "1"
             }
-            GlRenderer.MOBILEGLUES -> env += mapOf(
-                "LIBGL_ES" to "3",
-                "MG_DIR_PATH" to File(context.filesDir, "MobileGlues").also { it.mkdirs() }.absolutePath,
-                // MobileGlues also acts as the EGL library for the bridge
-                "POJAVEXEC_EGL" to "libmobileglues.so",
-            )
+            GlRenderer.MOBILEGLUES -> {
+                val mgDir = File(context.filesDir, "MobileGlues")
+                MobileGluesConfig.writeIfMissing(mgDir)
+                env += mapOf(
+                    "LIBGL_ES" to "3",
+                    "MG_DIR_PATH" to mgDir.absolutePath,
+                    // MobileGlues also acts as the EGL library for the bridge
+                    "POJAVEXEC_EGL" to "libmobileglues.so",
+                )
+            }
         }
         for ((k, v) in env) Os.setenv(k, v, true)
         for (e in prepared.envVars) {
