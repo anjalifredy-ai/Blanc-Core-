@@ -2,6 +2,7 @@ package dev.blanc.core
 
 import dev.blanc.core.install.ProgressListener
 import dev.blanc.core.install.VersionResolver
+import dev.blanc.core.loader.Loaders
 import dev.blanc.core.model.VersionEntry
 import dev.blanc.core.runtime.JavaSelector
 import dev.blanc.core.runtime.RuntimeLayout
@@ -24,9 +25,25 @@ object SupportedVersions {
     }
 }
 
+/** Mod loader the player can pick. Forge and NeoForge need their installer run in a JVM process: not available yet. */
+enum class LoaderChoice(val label: String, val modrinthLoaders: List<String>) {
+    VANILLA("Vanilla", emptyList()),
+    FABRIC("Fabric", listOf("fabric")),
+    QUILT("Quilt", listOf("quilt", "fabric")),
+    ;
+
+    /** Folder-name prefix of the installed loader profile, e.g. fabric-loader-0.16.9-1.20.1. */
+    val profilePrefix: String?
+        get() = when (this) {
+            VANILLA -> null
+            FABRIC -> "fabric-loader-"
+            QUILT -> "quilt-loader-"
+        }
+}
+
 /**
- * Launcher-style facade: pick a version, press install, everything needed (game files, the right
- * Java, LWJGL, renderer) is downloaded automatically.
+ * Launcher-style facade: pick a version (and loader), press install, everything needed (game files,
+ * the right Java, LWJGL, renderer, loader) is downloaded automatically.
  */
 class BlancLauncher(root: File) {
     val core = BlancCore(root)
@@ -37,6 +54,7 @@ class BlancLauncher(root: File) {
     fun releases(): List<VersionEntry> =
         core.versions().filter { it.type == "release" && SupportedVersions.isSupported(it.id) }
 
+    /** Vanilla game files + Java + LWJGL are present. */
     fun isInstalled(versionId: String): Boolean {
         if (!core.dirs.versionJar(versionId).isFile || !core.dirs.versionJson(versionId).isFile) return false
         val required = runCatching {
@@ -45,11 +63,30 @@ class BlancLauncher(root: File) {
         return JavaSelector.pick(required, layout.installedMajors()) != null && setup.hasLwjgl()
     }
 
-    /** Downloads game files, then the Java version this game needs, then LWJGL. Safe to re-run. */
-    fun install(versionId: String, progress: ProgressListener = ProgressListener.None) {
-        core.install(versionId, progress = progress)
-        val required = VersionResolver(core.dirs).load(versionId).javaVersion?.majorVersion ?: 8
+    /** The id to launch for [mc] with [loader] (the vanilla id, or the loader profile), or null if not installed. */
+    fun installedLaunchId(mc: String, loader: LoaderChoice): String? {
+        if (!isInstalled(mc)) return null
+        val prefix = loader.profilePrefix ?: return mc
+        return core.dirs.versions.listFiles()
+            ?.filter { it.isDirectory && it.name.startsWith(prefix) && it.name.endsWith("-$mc") && core.dirs.versionJson(it.name).isFile }
+            ?.maxByOrNull { it.lastModified() }
+            ?.name
+    }
+
+    /**
+     * Downloads game files, the loader profile, the Java version this game needs, and LWJGL.
+     * Safe to re-run. Returns the id to launch.
+     */
+    fun install(mc: String, loader: LoaderChoice = LoaderChoice.VANILLA, progress: ProgressListener = ProgressListener.None): String {
+        val loaderImpl = when (loader) {
+            LoaderChoice.VANILLA -> null
+            LoaderChoice.FABRIC -> Loaders.Fabric
+            LoaderChoice.QUILT -> Loaders.Quilt
+        }
+        val launchId = core.install(mc, loaderImpl, null, progress)
+        val required = VersionResolver(core.dirs).resolve(launchId).json.javaVersion?.majorVersion ?: 8
         setup.ensureJava(required, progress)
         setup.ensureLwjgl(progress)
+        return launchId
     }
 }

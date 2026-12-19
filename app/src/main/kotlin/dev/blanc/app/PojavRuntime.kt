@@ -21,8 +21,10 @@ enum class GlRenderer(val libName: String, val amethystId: String) {
     MOBILEGLUES("libmobileglues.so", "opengles_mobileglues");
 
     companion object {
+        /** [id] is a game version (1.20.1) or a loader profile id (fabric-loader-0.16.9-1.20.1). */
         fun forVersion(id: String): GlRenderer {
-            val parts = id.split('.')
+            val mc = Regex("(\\d+\\.\\d+(?:\\.\\d+)?)$").find(id)?.value ?: id
+            val parts = mc.split('.')
             val major = parts[0].toIntOrNull() ?: return MOBILEGLUES
             val minor = parts.getOrNull(1)?.toIntOrNull() ?: 0
             return if (major == 1 && minor <= 16) GL4ES else MOBILEGLUES
