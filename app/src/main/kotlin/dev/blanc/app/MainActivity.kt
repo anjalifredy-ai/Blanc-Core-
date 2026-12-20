@@ -24,13 +24,15 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import dev.blanc.core.BlancLauncher
+import dev.blanc.core.LoaderChoice
 import dev.blanc.core.account.AccountStore
 import dev.blanc.core.launch.GameLauncher
+import dev.blanc.core.mods.ModrinthMods
 import java.io.File
 
 /**
- * Simple launcher screen (PojavLauncher style): account on top, version + PLAY at the bottom.
- * PLAY installs first when needed (game files, Java, LWJGL, renderer are downloaded automatically).
+ * Simple launcher screen (PojavLauncher style): account on top, loader + version + PLAY at the bottom.
+ * PLAY installs first when needed (game files, Java, LWJGL, renderer, loader are downloaded automatically).
  * After a game run ends, a summary of the log is shown here (one screenshot / one tap to copy).
  *
  * Note: inside TextView(...).apply { } the name `text` means the TextView's own property, so local
@@ -43,13 +45,15 @@ class MainActivity : Activity() {
 
     private lateinit var accountSpinner: Spinner
     private lateinit var versionSpinner: Spinner
+    private lateinit var loaderSpinner: Spinner
+    private lateinit var modsBtn: Button
     private lateinit var statusText: TextView
     private lateinit var progressBar: ProgressBar
     private lateinit var playBtn: Button
 
     private var versionIds: List<String> = emptyList()
     private var accountNames: List<String> = emptyList()
-    private var selectedInstalled = false
+    private var launchId: String? = null
     private var busy = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -117,6 +121,21 @@ class MainActivity : Activity() {
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
         page.addView(progressBar, LinearLayout.LayoutParams(-1, -2))
 
+        // ---- loader row: loader + mods ----
+        val loaderRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        loaderSpinner = Spinner(this)
+        loaderRow.addView(loaderSpinner, LinearLayout.LayoutParams(0, -2, 1f))
+        modsBtn = Button(this).apply {
+            text = "Mods"
+            setOnClickListener { showMods() }
+        }
+        loaderRow.addView(modsBtn)
+        page.addView(loaderRow, LinearLayout.LayoutParams(-1, -2))
+        setupLoaderSpinner()
+
         // ---- bottom bar: version + PLAY ----
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -143,6 +162,73 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         showLastRunSummary()
+    }
+
+    // ------------------------------------------------------------------ loader + mods
+
+    private fun currentLoader(): LoaderChoice {
+        val all = LoaderChoice.values()
+        return all.getOrNull(loaderSpinner.selectedItemPosition) ?: LoaderChoice.VANILLA
+    }
+
+    private fun setupLoaderSpinner() {
+        val all = LoaderChoice.values()
+        loaderSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, all.map { it.label }).also {
+            it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+        val saved = prefs.getString(PREF_LOADER, LoaderChoice.VANILLA.name)
+        loaderSpinner.setSelection(all.indexOfFirst { it.name == saved }.coerceAtLeast(0))
+        modsBtn.visibility = if (currentLoader() == LoaderChoice.VANILLA) View.GONE else View.VISIBLE
+        loaderSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                val loader = currentLoader()
+                prefs.edit().putString(PREF_LOADER, loader.name).apply()
+                modsBtn.visibility = if (loader == LoaderChoice.VANILLA) View.GONE else View.VISIBLE
+                refreshStatus()
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+    }
+
+    private fun showMods() {
+        val items = ModrinthMods.CATALOG
+        val chosen = prefs.getString(PREF_MODS, "").orEmpty().split(',').toSet()
+        val checked = BooleanArray(items.size) { items[it].slug in chosen }
+        AlertDialog.Builder(this)
+            .setTitle("Mods for ${currentLoader().label}")
+            .setMultiChoiceItems(items.map { it.title }.toTypedArray(), checked) { _, i, isChecked -> checked[i] = isChecked }
+            .setPositiveButton("Save & download") { _, _ ->
+                val slugs = items.filterIndexed { i, _ -> checked[i] }.map { it.slug }
+                prefs.edit().putString(PREF_MODS, slugs.joinToString(",")).apply()
+                downloadMods(slugs)
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun downloadMods(slugs: List<String>) {
+        val mc = selected() ?: return
+        val loader = currentLoader()
+        if (loader == LoaderChoice.VANILLA || busy) return
+        busy = true
+        statusText.text = "Downloading mods..."
+        Thread {
+            val msg = try {
+                val log = StringBuilder()
+                val files = ModrinthMods().install(
+                    mc, loader.modrinthLoaders, slugs, File(filesDir, "blanc/game/mods"),
+                ) { log.appendLine(it) }
+                "Mods installed: ${files.size}/${slugs.size}\n$log"
+            } catch (t: Throwable) {
+                "Mods failed: ${t.message}"
+            }
+            runOnUiThread {
+                busy = false
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                refreshStatus()
+            }
+        }.start()
     }
 
     // ------------------------------------------------------------------ last run summary
@@ -264,14 +350,16 @@ class MainActivity : Activity() {
     private fun selected(): String? = versionIds.getOrNull(versionSpinner.selectedItemPosition)
 
     private fun refreshStatus() {
-        val id = selected() ?: return
+        val mc = selected() ?: return
+        val loader = currentLoader()
         Thread {
-            val installed = launcher.isInstalled(id)
+            val id = launcher.installedLaunchId(mc, loader)
             runOnUiThread {
                 if (busy) return@runOnUiThread
-                selectedInstalled = installed
-                statusText.text = if (installed) "$id is ready" else "$id will be downloaded on first play"
-                playBtn.text = if (installed) "PLAY" else "INSTALL"
+                launchId = id
+                val what = if (loader == LoaderChoice.VANILLA) mc else "$mc + ${loader.label}"
+                statusText.text = if (id != null) "$what is ready" else "$what will be downloaded on first play"
+                playBtn.text = if (id != null) "PLAY" else "INSTALL"
                 playBtn.isEnabled = true
             }
         }.start()
@@ -280,33 +368,33 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------------ play
 
     private fun onPlay() {
-        val id = selected() ?: return
+        val mc = selected() ?: return
         if (busy) return
         if (accounts.selectedAccount() == null) {
             Toast.makeText(this, "Add an account first", Toast.LENGTH_SHORT).show()
             showAddAccount()
             return
         }
-        prefs.edit().putString("version", id).apply()
-        if (selectedInstalled) startGame(id) else install(id)
+        prefs.edit().putString("version", mc).apply()
+        val id = launchId
+        if (id != null) startGame(id) else install(mc, currentLoader())
     }
 
-    private fun install(id: String) {
+    private fun install(mc: String, loader: LoaderChoice) {
         busy = true
         playBtn.isEnabled = false
         Thread {
-            var ok = false
+            var installedId: String? = null
             try {
-                launcher.install(id) { stage, done, total ->
+                installedId = launcher.install(mc, loader) { stage, done, total ->
                     if (done == total || done % 25 == 0) {
                         runOnUiThread {
                             progressBar.max = total
                             progressBar.progress = done
-                            statusText.text = "$id: $stage $done/$total"
+                            statusText.text = "$mc: $stage $done/$total"
                         }
                     }
                 }
-                ok = true
             } catch (t: Throwable) {
                 runOnUiThread { statusText.text = "Install failed: ${t.message}" }
             } finally {
@@ -316,8 +404,9 @@ class MainActivity : Activity() {
                     playBtn.isEnabled = true
                 }
             }
-            if (ok) {
-                selectedInstalled = true
+            val id = installedId
+            if (id != null) {
+                launchId = id
                 runOnUiThread { startGame(id) }
             }
         }.start()
@@ -420,6 +509,8 @@ class MainActivity : Activity() {
     companion object {
         const val PREF_RAM = "ram_mb"
         private const val PREF_LOG_SEEN = "log_seen"
+        private const val PREF_LOADER = "loader"
+        private const val PREF_MODS = "mods"
         private const val MIN_RAM = 768
         private val BG = Color.parseColor("#14161A")
         private val CARD = Color.parseColor("#1E2128")
