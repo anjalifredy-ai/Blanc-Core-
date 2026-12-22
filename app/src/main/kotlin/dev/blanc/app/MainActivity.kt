@@ -9,7 +9,6 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -17,6 +16,7 @@ import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -33,7 +33,8 @@ import dev.blanc.core.mods.ModrinthMods
 import java.io.File
 
 /**
- * Launcher screen: account card, loader buttons, mods, version + PLAY.
+ * Landscape launcher: sidebar (Home / Mods / Resource packs / Shaders, account, settings) and a
+ * content area. Home has loader buttons, version and PLAY; the other pages browse Modrinth.
  * PLAY installs first when needed (game files, Java, LWJGL, renderer, loader are downloaded automatically).
  * After a game run ends, a summary of the log is shown here (one screenshot / one tap to copy).
  *
@@ -43,24 +44,31 @@ import java.io.File
 class MainActivity : Activity() {
     private class ChipSpec(val label: String, val loader: LoaderChoice?)
 
+    private val ui by lazy { UiKit(this) }
     private lateinit var launcher: BlancLauncher
     private lateinit var accounts: AccountStore
     private lateinit var prefs: SharedPreferences
 
+    private lateinit var content: FrameLayout
+    private lateinit var homePage: View
     private lateinit var accountSpinner: Spinner
     private lateinit var avatar: TextView
     private lateinit var versionSpinner: Spinner
-    private lateinit var modsCard: LinearLayout
+    private lateinit var fpsRow: LinearLayout
     private lateinit var statusText: TextView
     private lateinit var progressBar: ProgressBar
     private lateinit var playBtn: Button
 
+    private val navButtons = LinkedHashMap<String, Button>()
+    private val browsePages = HashMap<BrowsePage.Kind, BrowsePage>()
     private val chips = ArrayList<Pair<ChipSpec, Button>>()
     private var loader = LoaderChoice.VANILLA
     private var versionIds: List<String> = emptyList()
     private var accountNames: List<String> = emptyList()
     private var launchId: String? = null
     private var busy = false
+
+    private fun dp(v: Int) = ui.dp(v)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,56 +77,107 @@ class MainActivity : Activity() {
         accounts = AccountStore(File(root, "accounts.json"))
         prefs = getSharedPreferences("blanc", MODE_PRIVATE)
 
-        val page = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(28), dp(16), dp(16))
-        }
+        val shell = LinearLayout(this)
+        shell.orientation = LinearLayout.HORIZONTAL
+        shell.setBackgroundColor(UiKit.BG)
+        shell.addView(buildSidebar(), LinearLayout.LayoutParams(dp(200), -1))
+        content = FrameLayout(this)
+        shell.addView(content, LinearLayout.LayoutParams(0, -1, 1f))
+        setContentView(shell)
 
-        // ---- header ----
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        header.addView(
-            TextView(this).apply {
-                text = "Blanc Core"
-                textSize = 26f
-                setTypeface(typeface, Typeface.BOLD)
-                setTextColor(Color.WHITE)
-            },
-            LinearLayout.LayoutParams(0, -2, 1f),
+        homePage = buildHome()
+        val saved = prefs.getString(PREF_LOADER, LoaderChoice.VANILLA.name)
+        loader = LoaderChoice.values().firstOrNull { it.name == saved } ?: LoaderChoice.VANILLA
+        styleLoaderUi()
+        refreshAccounts()
+        loadVersions(prefs.getString("version", null))
+        showHome()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        showLastRunSummary()
+    }
+
+    // ------------------------------------------------------------------ layout
+
+    private fun buildSidebar(): View {
+        val bar = LinearLayout(this)
+        bar.orientation = LinearLayout.VERTICAL
+        bar.setBackgroundColor(UiKit.SIDEBAR)
+        bar.setPadding(dp(12), dp(18), dp(12), dp(10))
+
+        val title = TextView(this)
+        title.text = "Blanc Core"
+        title.textSize = 20f
+        title.setTypeface(title.typeface, Typeface.BOLD)
+        title.setTextColor(Color.WHITE)
+        bar.addView(title, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
+
+        val items = listOf(
+            "home" to "Home",
+            BrowsePage.Kind.MOD.name to "Mods",
+            BrowsePage.Kind.RESOURCEPACK.name to "Resource packs",
+            BrowsePage.Kind.SHADER.name to "Shaders",
         )
-        header.addView(flatButton("Settings") { showSettings() })
-        page.addView(header, LinearLayout.LayoutParams(-1, -2))
-
-        // ---- account card ----
-        val accountCard = card()
-        val accountRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        avatar = TextView(this).apply {
-            textSize = 20f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.BLACK)
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(ACCENT)
+        for ((key, name) in items) {
+            val b = Button(this)
+            b.text = name
+            b.setAllCaps(false)
+            b.textSize = 15f
+            b.gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            b.setPadding(dp(14), 0, dp(14), 0)
+            b.setOnClickListener {
+                if (key == "home") showHome() else showBrowse(BrowsePage.Kind.valueOf(key))
             }
+            navButtons[key] = b
+            bar.addView(b, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(6) })
         }
-        accountRow.addView(avatar, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(12) })
+
+        bar.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val accountRow = LinearLayout(this)
+        accountRow.orientation = LinearLayout.HORIZONTAL
+        accountRow.gravity = Gravity.CENTER_VERTICAL
+        avatar = TextView(this)
+        avatar.textSize = 16f
+        avatar.setTypeface(avatar.typeface, Typeface.BOLD)
+        avatar.setTextColor(Color.BLACK)
+        avatar.gravity = Gravity.CENTER
+        val circle = android.graphics.drawable.GradientDrawable()
+        circle.shape = android.graphics.drawable.GradientDrawable.OVAL
+        circle.setColor(UiKit.ACCENT)
+        avatar.background = circle
+        accountRow.addView(avatar, LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(8) })
         accountSpinner = Spinner(this)
         accountRow.addView(accountSpinner, LinearLayout.LayoutParams(0, -2, 1f))
-        accountRow.addView(flatButton("+") { showAddAccount() })
-        accountRow.addView(flatButton("Remove") { removeSelectedAccount() })
-        accountCard.addView(accountRow)
-        accountCard.addView(label("Offline profile: single player and offline servers.").apply { textSize = 12f })
-        page.addView(accountCard, cardParams())
+        bar.addView(accountRow, LinearLayout.LayoutParams(-1, -2))
 
-        // ---- loader buttons ----
-        page.addView(label("Mod loader").apply { setPadding(dp(4), dp(18), 0, dp(6)) })
-        val chipRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val accountButtons = LinearLayout(this)
+        accountButtons.orientation = LinearLayout.HORIZONTAL
+        accountButtons.addView(ui.flatButton("+ Add") { showAddAccount() }, LinearLayout.LayoutParams(0, -2, 1f))
+        accountButtons.addView(ui.flatButton("Remove") { removeSelectedAccount() }, LinearLayout.LayoutParams(0, -2, 1f))
+        bar.addView(accountButtons, LinearLayout.LayoutParams(-1, -2))
+        bar.addView(ui.flatButton("Settings") { showSettings() }, LinearLayout.LayoutParams(-1, -2))
+        return bar
+    }
+
+    private fun buildHome(): View {
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(22), dp(18), dp(22), dp(14))
+
+        val title = TextView(this)
+        title.text = "Play"
+        title.textSize = 26f
+        title.setTypeface(title.typeface, Typeface.BOLD)
+        title.setTextColor(Color.WHITE)
+        col.addView(title)
+        col.addView(ui.label("Offline profile. Everything needed is downloaded automatically.").apply { textSize = 12f })
+
+        col.addView(ui.label("Mod loader").apply { setPadding(dp(2), dp(16), 0, dp(6)) })
+        val chipRow = LinearLayout(this)
+        chipRow.orientation = LinearLayout.HORIZONTAL
         val specs = listOf(
             ChipSpec("Vanilla", LoaderChoice.VANILLA),
             ChipSpec("Fabric", LoaderChoice.FABRIC),
@@ -148,75 +207,75 @@ class MainActivity : Activity() {
         val chipScroll = HorizontalScrollView(this)
         chipScroll.isHorizontalScrollBarEnabled = false
         chipScroll.addView(chipRow)
-        page.addView(chipScroll, LinearLayout.LayoutParams(-1, -2))
+        col.addView(chipScroll, LinearLayout.LayoutParams(-1, -2))
 
-        // ---- mods card (Fabric / Quilt) ----
-        modsCard = card()
-        modsCard.addView(label("Mods"))
-        val modsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        modsRow.addView(
-            solidButton("\u26A1 FPS pack", ACCENT, Color.BLACK) { installFpsPack() },
-            LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(8) },
+        fpsRow = LinearLayout(this)
+        fpsRow.orientation = LinearLayout.HORIZONTAL
+        fpsRow.gravity = Gravity.CENTER_VERTICAL
+        fpsRow.addView(
+            ui.solidButton("\u26A1 FPS pack", UiKit.ACCENT, Color.BLACK) { installFpsPack() },
+            LinearLayout.LayoutParams(dp(150), dp(42)).apply { rightMargin = dp(10) },
         )
-        modsRow.addView(
-            solidButton("Choose mods", CARD_LIGHT, Color.WHITE) { showMods() },
-            LinearLayout.LayoutParams(0, dp(44), 1f),
-        )
-        modsCard.addView(modsRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        modsCard.addView(label("FPS pack = Fabric API + Lithium + FerriteCore (safe on phones).").apply { textSize = 12f })
-        page.addView(modsCard, cardParams())
+        fpsRow.addView(ui.label("Fabric API + Lithium + FerriteCore. More mods: open the Mods page.").apply { textSize = 12f }, LinearLayout.LayoutParams(0, -2, 1f))
+        col.addView(fpsRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
 
-        // ---- status area ----
-        statusText = TextView(this).apply {
-            text = "Loading versions..."
-            setTextColor(Color.LTGRAY)
-            gravity = Gravity.CENTER
-        }
-        page.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
-        page.addView(statusText, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
-        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
-        page.addView(progressBar, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        col.addView(View(this), LinearLayout.LayoutParams(-1, dp(20)))
+        statusText = TextView(this)
+        statusText.text = "Loading versions..."
+        statusText.setTextColor(Color.LTGRAY)
+        col.addView(statusText, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        progressBar.max = 100
+        col.addView(progressBar, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
 
-        // ---- bottom bar: version + PLAY ----
-        val bottom = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val versionBox = LinearLayout(this).apply {
-            background = rounded(CARD, 12)
-            setPadding(dp(8), 0, dp(8), 0)
-        }
+        val bottom = LinearLayout(this)
+        bottom.orientation = LinearLayout.HORIZONTAL
+        bottom.gravity = Gravity.CENTER_VERTICAL
+        val versionBox = LinearLayout(this)
+        versionBox.background = ui.rounded(UiKit.CARD, 12)
+        versionBox.setPadding(dp(8), 0, dp(8), 0)
         versionSpinner = Spinner(this)
-        versionBox.addView(versionSpinner, LinearLayout.LayoutParams(-1, dp(56)))
-        bottom.addView(versionBox, LinearLayout.LayoutParams(0, dp(56), 1f).apply { rightMargin = dp(10) })
-        playBtn = solidButton("PLAY", ACCENT, Color.BLACK) { onPlay() }
+        versionBox.addView(versionSpinner, LinearLayout.LayoutParams(-1, dp(52)))
+        bottom.addView(versionBox, LinearLayout.LayoutParams(0, dp(52), 1f).apply { rightMargin = dp(10) })
+        playBtn = ui.solidButton("PLAY", UiKit.ACCENT, Color.BLACK) { onPlay() }
         playBtn.textSize = 20f
         playBtn.isEnabled = false
-        bottom.addView(playBtn, LinearLayout.LayoutParams(dp(150), dp(56)))
-        page.addView(bottom, LinearLayout.LayoutParams(-1, -2))
+        bottom.addView(playBtn, LinearLayout.LayoutParams(dp(170), dp(52)))
+        col.addView(bottom, LinearLayout.LayoutParams(-1, -2))
 
         val scroll = ScrollView(this)
-        scroll.setBackgroundColor(BG)
         scroll.isFillViewport = true
-        scroll.addView(page, ScrollView.LayoutParams(-1, -1))
-        setContentView(scroll)
-
-        val saved = prefs.getString(PREF_LOADER, LoaderChoice.VANILLA.name)
-        loader = LoaderChoice.values().firstOrNull { it.name == saved } ?: LoaderChoice.VANILLA
-        styleLoaderUi()
-        refreshAccounts()
-        loadVersions(prefs.getString("version", null))
+        scroll.addView(col, ScrollView.LayoutParams(-1, -1))
+        return scroll
     }
 
-    override fun onResume() {
-        super.onResume()
-        showLastRunSummary()
+    // ------------------------------------------------------------------ navigation
+
+    private fun styleNav(active: String) {
+        for ((key, b) in navButtons) {
+            val on = key == active
+            b.background = ui.rounded(if (on) UiKit.ACCENT else Color.TRANSPARENT, 12)
+            b.setTextColor(if (on) Color.BLACK else Color.WHITE)
+        }
     }
 
-    // ------------------------------------------------------------------ loader + mods
+    private fun showPage(key: String, page: View) {
+        content.removeAllViews()
+        content.addView(page, FrameLayout.LayoutParams(-1, -1))
+        styleNav(key)
+    }
+
+    private fun showHome() = showPage("home", homePage)
+
+    private fun showBrowse(kind: BrowsePage.Kind) {
+        val page = browsePages.getOrPut(kind) {
+            BrowsePage(this, kind, File(filesDir, "blanc/game")) { selected() to loader }
+        }
+        showPage(kind.name, page.view)
+        page.refresh()
+    }
+
+    // ------------------------------------------------------------------ loader + FPS pack
 
     private fun selectLoader(l: LoaderChoice) {
         loader = l
@@ -225,54 +284,32 @@ class MainActivity : Activity() {
         refreshStatus()
     }
 
-    /** Colors the loader buttons and shows the mods card only for Fabric / Quilt. */
+    /** Colors the loader buttons and shows the FPS pack row only for Fabric / Quilt. */
     private fun styleLoaderUi() {
         for ((spec, button) in chips) {
             val available = spec.loader != null
             val active = spec.loader == loader
-            button.background = rounded(if (active) ACCENT else CARD, 21, if (active) null else CARD_LIGHT)
+            button.background = ui.rounded(if (active) UiKit.ACCENT else UiKit.CARD, 21, if (active) null else UiKit.CARD_LIGHT)
             button.setTextColor(if (active) Color.BLACK else if (available) Color.WHITE else Color.GRAY)
         }
-        modsCard.visibility = if (loader == LoaderChoice.VANILLA) View.GONE else View.VISIBLE
+        fpsRow.visibility = if (loader == LoaderChoice.VANILLA) View.GONE else View.VISIBLE
     }
 
     private fun installFpsPack() {
-        val slugs = listOf("fabric-api", "lithium", "ferrite-core")
-        prefs.edit().putString(PREF_MODS, slugs.joinToString(",")).apply()
-        downloadMods(slugs)
-    }
-
-    private fun showMods() {
-        val items = ModrinthMods.CATALOG
-        val chosen = prefs.getString(PREF_MODS, "").orEmpty().split(',').toSet()
-        val checked = BooleanArray(items.size) { items[it].slug in chosen }
-        AlertDialog.Builder(this)
-            .setTitle("Mods for ${loader.label}")
-            .setMultiChoiceItems(items.map { it.title }.toTypedArray(), checked) { _, i, isChecked -> checked[i] = isChecked }
-            .setPositiveButton("Save & download") { _, _ ->
-                val slugs = items.filterIndexed { i, _ -> checked[i] }.map { it.slug }
-                prefs.edit().putString(PREF_MODS, slugs.joinToString(",")).apply()
-                downloadMods(slugs)
-            }
-            .setNegativeButton("Close", null)
-            .show()
-    }
-
-    private fun downloadMods(slugs: List<String>) {
         val mc = selected() ?: return
         val current = loader
         if (current == LoaderChoice.VANILLA || busy) return
         busy = true
-        statusText.text = "Downloading mods..."
+        statusText.text = "Downloading FPS pack..."
         Thread {
             val msg = try {
                 val log = StringBuilder()
                 val files = ModrinthMods().install(
-                    mc, current.modrinthLoaders, slugs, File(filesDir, "blanc/game/mods"),
+                    mc, current.modrinthLoaders, ModrinthMods.FPS_PACK, File(filesDir, "blanc/game/mods"),
                 ) { log.appendLine(it) }
-                "Mods installed: ${files.size}/${slugs.size}\n$log"
+                "FPS pack: ${files.size}/${ModrinthMods.FPS_PACK.size} installed\n$log"
             } catch (t: Throwable) {
-                "Mods failed: ${t.message}"
+                "FPS pack failed: ${t.message}"
             }
             runOnUiThread {
                 busy = false
@@ -297,13 +334,11 @@ class MainActivity : Activity() {
         prefs.edit().putLong(PREF_LOG_SEEN, f.lastModified()).apply()
 
         val mgLog = Diagnostics.mobileGluesLog(filesDir)
-        val summary = Diagnostics.summary(logText, mgLog)
         val view = TextView(this)
-        view.text = summary
+        view.text = Diagnostics.summary(logText, mgLog)
         view.setTextIsSelectable(true)
         view.textSize = 12f
         view.setPadding(dp(14), dp(10), dp(14), dp(10))
-
         val scroll = ScrollView(this)
         scroll.addView(view)
         AlertDialog.Builder(this)
@@ -324,7 +359,7 @@ class MainActivity : Activity() {
     private fun refreshAccounts() {
         val data = accounts.load()
         accountNames = data.accounts.map { it.name }
-        val names = if (accountNames.isEmpty()) listOf("(no account - tap +)") else accountNames
+        val names = if (accountNames.isEmpty()) listOf("(no account)") else accountNames
         accountSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, names).also {
             it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         }
@@ -484,15 +519,13 @@ class MainActivity : Activity() {
         val steps = (maxRam - MIN_RAM) / 128
         val current = prefs.getInt(PREF_RAM, 0).let { if (it == 0) 0 else it.coerceIn(MIN_RAM, maxRam) }
 
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(4))
-        }
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(dp(20), dp(12), dp(20), dp(4))
         val ramText = TextView(this)
-        val seek = SeekBar(this).apply {
-            max = steps
-            progress = if (current == 0) steps / 2 else (current - MIN_RAM) / 128
-        }
+        val seek = SeekBar(this)
+        seek.max = steps
+        seek.progress = if (current == 0) steps / 2 else (current - MIN_RAM) / 128
         fun update() {
             ramText.text = "Game memory: ${MIN_RAM + seek.progress * 128} MB (device RAM $totalMb MB)"
         }
@@ -504,21 +537,21 @@ class MainActivity : Activity() {
         })
         box.addView(ramText)
         box.addView(seek)
-        box.addView(Button(this).apply {
-            text = "Test native engine"
-            setOnClickListener {
-                try {
-                    PojavRuntime.loadNative()
-                    Toast.makeText(this@MainActivity, "libpojavexec loaded OK", Toast.LENGTH_LONG).show()
-                } catch (t: Throwable) {
-                    Toast.makeText(this@MainActivity, "Engine failed: $t", Toast.LENGTH_LONG).show()
-                }
+        val engineBtn = Button(this)
+        engineBtn.text = "Test native engine"
+        engineBtn.setOnClickListener {
+            try {
+                PojavRuntime.loadNative()
+                Toast.makeText(this, "libpojavexec loaded OK", Toast.LENGTH_LONG).show()
+            } catch (t: Throwable) {
+                Toast.makeText(this, "Engine failed: $t", Toast.LENGTH_LONG).show()
             }
-        })
-        box.addView(Button(this).apply {
-            text = "Show last game log"
-            setOnClickListener { showLog() }
-        })
+        }
+        box.addView(engineBtn)
+        val logBtn = Button(this)
+        logBtn.text = "Show last game log"
+        logBtn.setOnClickListener { showLog() }
+        box.addView(logBtn)
 
         AlertDialog.Builder(this)
             .setTitle("Settings")
@@ -532,9 +565,9 @@ class MainActivity : Activity() {
 
     private fun showLog() {
         val f = GameLauncher.logFile(launcher.layout)
-        val content = if (f.exists()) f.readText().takeLast(12000) else "(no game log yet)"
+        val logContent = if (f.exists()) f.readText().takeLast(12000) else "(no game log yet)"
         val view = TextView(this)
-        view.text = content.ifBlank { "(log is empty)" }
+        view.text = logContent.ifBlank { "(log is empty)" }
         view.setTextIsSelectable(true)
         view.textSize = 11f
         view.setPadding(dp(12), dp(12), dp(12), dp(12))
@@ -547,68 +580,10 @@ class MainActivity : Activity() {
             .show()
     }
 
-    // ------------------------------------------------------------------ small helpers
-
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-
-    private fun rounded(color: Int, radiusDp: Int, strokeColor: Int? = null): GradientDrawable {
-        val d = GradientDrawable()
-        d.setColor(color)
-        d.cornerRadius = dp(radiusDp).toFloat()
-        if (strokeColor != null) d.setStroke(dp(1), strokeColor)
-        return d
-    }
-
-    private fun card(): LinearLayout {
-        val c = LinearLayout(this)
-        c.orientation = LinearLayout.VERTICAL
-        c.background = rounded(CARD, 16)
-        c.setPadding(dp(14), dp(12), dp(14), dp(12))
-        return c
-    }
-
-    private fun cardParams() = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) }
-
-    private fun label(t: String): TextView {
-        val v = TextView(this)
-        v.text = t
-        v.setTextColor(MUTED)
-        return v
-    }
-
-    /** Button with a flat transparent look (header actions). */
-    private fun flatButton(t: String, onClick: () -> Unit): Button {
-        val b = Button(this)
-        b.text = t
-        b.setAllCaps(false)
-        b.setTextColor(ACCENT)
-        b.setBackgroundColor(Color.TRANSPARENT)
-        b.setOnClickListener { onClick() }
-        return b
-    }
-
-    /** Rounded filled button. */
-    private fun solidButton(t: String, fillColor: Int, textColor: Int, onClick: () -> Unit): Button {
-        val b = Button(this)
-        b.text = t
-        b.setAllCaps(false)
-        b.setTextColor(textColor)
-        b.setTypeface(b.typeface, Typeface.BOLD)
-        b.background = rounded(fillColor, 14)
-        b.setOnClickListener { onClick() }
-        return b
-    }
-
     companion object {
         const val PREF_RAM = "ram_mb"
         private const val PREF_LOG_SEEN = "log_seen"
         private const val PREF_LOADER = "loader"
-        private const val PREF_MODS = "mods"
         private const val MIN_RAM = 768
-        private val BG = Color.parseColor("#0F1115")
-        private val CARD = Color.parseColor("#1A1D24")
-        private val CARD_LIGHT = Color.parseColor("#2A2F3A")
-        private val ACCENT = Color.parseColor("#3DDC84")
-        private val MUTED = Color.parseColor("#9AA3AF")
     }
 }
