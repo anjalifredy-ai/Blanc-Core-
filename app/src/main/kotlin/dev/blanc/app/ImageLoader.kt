@@ -36,8 +36,8 @@ object ImageLoader {
                     cache.put(url, bmp)
                     activity.runOnUiThread { if (view.tag == url) view.setImageBitmap(bmp) }
                 }
-            } catch (_: Exception) {
-                // icon is optional
+            } catch (e: Exception) {
+                // the icon is optional: ignore download or decode problems
             }
         }
     }
