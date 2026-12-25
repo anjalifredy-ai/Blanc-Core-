@@ -245,7 +245,7 @@ class MainActivity : Activity() {
 
         val scroll = ScrollView(this)
         scroll.isFillViewport = true
-        scroll.addView(col, ScrollView.LayoutParams(-1, -1))
+        scroll.addView(col, FrameLayout.LayoutParams(-1, -1))
         return scroll
     }
 
