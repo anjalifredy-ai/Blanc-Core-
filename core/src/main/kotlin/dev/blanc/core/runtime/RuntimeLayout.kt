@@ -5,7 +5,11 @@ import java.io.File
 /** Where the runtime pack lives on disk: <root>/runtime/... */
 class RuntimeLayout(root: File) {
     val base = File(root, "runtime")
+
+    /** LWJGL 3.3.3 pack (the default one). */
     val lwjglDir = File(base, "lwjgl")
+
+    fun lwjglDirFor(dirName: String) = File(base, dirName)
 
     fun javaHome(major: Int) = File(base, "java-$major")
     fun rendererDir(id: String) = File(base, "renderers/$id")
@@ -36,9 +40,9 @@ class RuntimeLayout(root: File) {
         return listOfNotNull(jli)
     }
 
-    /** Android-compatible LWJGL3 jars supplied by the runtime pack. */
-    fun lwjglJars(): List<File> =
-        lwjglDir.listFiles { f -> f.extension == "jar" }?.sortedBy { it.name } ?: emptyList()
+    /** Android-compatible LWJGL3 jars in [dir]. */
+    fun lwjglJars(dir: File = lwjglDir): List<File> =
+        dir.listFiles { f -> f.extension == "jar" }?.sortedBy { it.name } ?: emptyList()
 }
 
 object JavaSelector {

@@ -12,9 +12,9 @@ class RuntimeSetup(
 ) {
     private val packs = RuntimePackManager(layout, dl)
 
-    fun hasLwjgl(): Boolean {
-        val marker = File(layout.lwjglDir, ".installed")
-        return marker.isFile && marker.readText() == DefaultRuntime.LWJGL_VERSION
+    fun hasLwjgl(pack: LwjglPack): Boolean {
+        val marker = File(layout.lwjglDirFor(pack.dirName), ".installed")
+        return marker.isFile && marker.readText() == pack.marker
     }
 
     /**
@@ -41,52 +41,52 @@ class RuntimeSetup(
         return major
     }
 
-    /** Downloads the LWJGL jars, the arm64 natives, OpenAL and MobileGlues into runtime/lwjgl. */
-    fun ensureLwjgl(progress: ProgressListener = ProgressListener.None) {
-        if (hasLwjgl()) return
-        layout.lwjglDir.mkdirs()
-        val jars = DefaultRuntime.lwjglJars
-        val total = jars.size + 3
-        jars.forEachIndexed { i, f ->
-            dl.download(f.url, File(layout.lwjglDir, f.name), f.sha1)
-            progress.onProgress("lwjgl", i + 1, total)
+    /** Downloads the LWJGL jars, the arm64 natives, OpenAL and MobileGlues of [pack] into its folder. */
+    fun ensureLwjgl(pack: LwjglPack, progress: ProgressListener = ProgressListener.None) {
+        if (hasLwjgl(pack)) return
+        val dir = layout.lwjglDirFor(pack.dirName)
+        dir.mkdirs()
+        val total = pack.jars.size + 3
+        pack.jars.forEachIndexed { i, f ->
+            dl.download(f.url, File(dir, f.name), f.sha1)
+            progress.onProgress("lwjgl ${pack.version}", i + 1, total)
         }
 
-        val wantedNatives = DefaultRuntime.nativeLibs.associate { (DefaultRuntime.NATIVES_PREFIX + it) to it }
-        fromAar(DefaultRuntime.lwjglNativesAar, wantedNatives)
-        progress.onProgress("lwjgl", jars.size + 1, total)
+        val wantedNatives = pack.nativeLibs.associate { (pack.nativesPrefix + it) to it }
+        fromAar(pack.nativesAar, wantedNatives, dir)
+        progress.onProgress("lwjgl ${pack.version}", pack.jars.size + 1, total)
 
-        fromAar(DefaultRuntime.openalAar, mapOf(DefaultRuntime.OPENAL_ENTRY to "libopenal.so"))
-        progress.onProgress("lwjgl", jars.size + 2, total)
+        fromAar(DefaultRuntime.openalAar, mapOf(DefaultRuntime.OPENAL_ENTRY to "libopenal.so"), dir)
+        progress.onProgress("lwjgl ${pack.version}", pack.jars.size + 2, total)
 
-        fromAar(DefaultRuntime.mobileGluesAar, mapOf(DefaultRuntime.MOBILEGLUES_ENTRY to "libmobileglues.so"))
+        fromAar(DefaultRuntime.mobileGluesAar, mapOf(DefaultRuntime.MOBILEGLUES_ENTRY to "libmobileglues.so"), dir)
 
-        File(layout.lwjglDir, ".installed").writeText(DefaultRuntime.LWJGL_VERSION)
-        progress.onProgress("lwjgl", total, total)
+        File(dir, ".installed").writeText(pack.marker)
+        progress.onProgress("lwjgl ${pack.version}", total, total)
     }
 
-    private fun fromAar(spec: RemoteFile, wanted: Map<String, String>) {
+    private fun fromAar(spec: RemoteFile, wanted: Map<String, String>, dir: File) {
         val file = File(layout.base, "downloads/${spec.name}")
         dl.download(spec.url, file, spec.sha1)
         try {
-            extractFlat(file, wanted)
+            extractFlat(file, wanted, dir)
         } finally {
             file.delete()
         }
     }
 
     /**
-     * Extracts the given zip entries into runtime/lwjgl under fixed, flat names ([wanted] maps
+     * Extracts the given zip entries into [dir] under fixed, flat names ([wanted] maps
      * entry name -> file name), so there is no path traversal. Fails if one is missing.
      */
-    private fun extractFlat(archive: File, wanted: Map<String, String>) {
+    private fun extractFlat(archive: File, wanted: Map<String, String>, dir: File) {
         val found = mutableSetOf<String>()
         ZipInputStream(archive.inputStream().buffered()).use { zis ->
             var e = zis.nextEntry
             while (e != null) {
                 val target = wanted[e.name]
                 if (!e.isDirectory && target != null) {
-                    File(layout.lwjglDir, target).outputStream().use { zis.copyTo(it) }
+                    File(dir, target).outputStream().use { zis.copyTo(it) }
                     found += e.name
                 }
                 e = zis.nextEntry

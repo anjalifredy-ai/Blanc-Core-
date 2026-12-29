@@ -16,6 +16,8 @@ data class GameOptions(
     val height: Int,
     val profile: PerformanceProfile,
     val renderer: Renderer = Renderer.GL4ES,
+    /** Folder with the LWJGL pack (jars + natives) chosen for this game version. */
+    val lwjglDir: File? = null,
     /** Overrides the natives directory (can hold several paths joined with ':'). */
     val nativesDir: File? = null,
     /** Extra JVM arguments, added after the generated ones (renderer and bridge settings). */
@@ -46,21 +48,23 @@ class GameLauncher(private val core: BlancCore, private val layout: RuntimeLayou
         opts.gameDir.mkdirs()
         logFile(layout).parentFile?.mkdirs()
 
+        val lwjgl = opts.lwjglDir ?: layout.lwjglDir
+        val natives = opts.nativesDir ?: lwjgl
         val jvmArgs = listOf(
             "-Djava.home=${layout.javaHome(javaMajor).absolutePath}",
             "-Djava.io.tmpdir=${tmp.absolutePath}",
-            "-Dorg.lwjgl.librarypath=${(opts.nativesDir ?: layout.lwjglDir).path}",
+            "-Dorg.lwjgl.librarypath=${natives.path}",
         ) + opts.profile.jvmFlags + opts.extraJvmArgs
 
         val cfg = LaunchConfig(
             gameDir = opts.gameDir,
-            nativesDir = opts.nativesDir ?: layout.lwjglDir,
+            nativesDir = natives,
             account = opts.account,
             width = opts.width,
             height = opts.height,
             maxRamMb = opts.profile.maxRamMb,
             extraJvmArgs = jvmArgs,
-            extraClasspath = layout.lwjglJars(),
+            extraClasspath = layout.lwjglJars(lwjgl),
         )
         return PreparedGame(
             libJvm = libJvm.absolutePath,
