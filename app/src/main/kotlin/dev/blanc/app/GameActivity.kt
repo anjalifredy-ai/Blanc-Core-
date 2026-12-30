@@ -14,9 +14,11 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import dev.blanc.core.BlancCore
 import dev.blanc.core.account.AccountStore
+import dev.blanc.core.install.VersionResolver
 import dev.blanc.core.launch.Account
 import dev.blanc.core.launch.GameLauncher
 import dev.blanc.core.launch.GameOptions
+import dev.blanc.core.runtime.LwjglPick
 import dev.blanc.core.runtime.OptionsPreset
 import dev.blanc.core.runtime.PerformanceProfile
 import dev.blanc.core.runtime.Renderer
@@ -32,6 +34,7 @@ import kotlin.math.max
  *
  * Performance: on high-resolution screens the game renders at a lower resolution and the system
  * scales it up (see [resolutionScale]); first-run game options are tuned for phones.
+ * LWJGL: the pack (3.3.3 or 3.4.1) is chosen from the LWJGL version the game version declares.
  */
 class GameActivity : Activity(), SurfaceHolder.Callback {
     private var started = false
@@ -127,6 +130,15 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         logFile.parentFile?.mkdirs()
         logFile.writeText("")
 
+        val core = BlancCore(root)
+        // LWJGL pack for this game version (3.3.3 for most, 3.4.1 for the newest versions)
+        val lwjglDir = try {
+            val libs = VersionResolver(core.dirs).resolve(version).json.libraries
+            layout.lwjglDirFor(LwjglPick.packFor(libs).dirName)
+        } catch (t: Throwable) {
+            layout.lwjglDir
+        }
+
         val memInfo = ActivityManager.MemoryInfo()
         (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memInfo)
         val totalRamMb = (memInfo.totalMem / (1024 * 1024)).toInt()
@@ -146,7 +158,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 if (OptionsPreset.writeIfMissing(gameDir, tier)) {
                     logFile.appendText("First run: performance options written (${tier.name})\n")
                 }
-                val prepared = GameLauncher(BlancCore(root), layout).prepare(
+                logFile.appendText("LWJGL folder: ${lwjglDir.name}\n")
+                // The last -D wins, so the freetype path of the chosen pack overrides the default one.
+                val jvmExtra = PojavRuntime.bridgeJvmArgs(layout, width, height, glRenderer) +
+                    "-Dorg.lwjgl.freetype.libname=${File(lwjglDir, "libfreetype.so").absolutePath}"
+                val prepared = GameLauncher(core, layout).prepare(
                     version,
                     GameOptions(
                         gameDir = gameDir,
@@ -155,13 +171,14 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                         height = height,
                         profile = profile,
                         renderer = if (glRenderer == GlRenderer.GL4ES) Renderer.GL4ES else Renderer.MOBILEGL,
+                        lwjglDir = lwjglDir,
                         // java.library.path: LWJGL natives + this app's native libs (libpojavexec)
-                        nativesDir = File("${layout.lwjglDir.absolutePath}:$nativeDir"),
-                        extraJvmArgs = PojavRuntime.bridgeJvmArgs(layout, width, height, glRenderer),
+                        nativesDir = File("${lwjglDir.absolutePath}:$nativeDir"),
+                        extraJvmArgs = jvmExtra,
                     ),
                 )
                 PojavRuntime.launch(
-                    this, surface, prepared, gameDir, logFile, width, height, glRenderer, layout.lwjglDir,
+                    this, surface, prepared, gameDir, logFile, width, height, glRenderer, lwjglDir,
                 ) {
                     controls.gameControlsActive = true
                 }
